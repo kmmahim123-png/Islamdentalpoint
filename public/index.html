@@ -105,6 +105,16 @@
           <div class="portrait-frame">
             <div class="portrait-badge-top">BCS (Health) • Dental Surgeon</div>
             <img src="/doctor-rasel.jpg" alt="ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)" class="doctor-portrait" loading="eager" />
+            <div class="mobile-hero-cta">
+              <div class="mhc-info">
+                <strong>ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)</strong>
+                <span>বিডিএস (ডিডিসি) • বিসিএস (স্বাস্থ্য) • প্রস্থডোনটিক্স (বিএসএমএমইউ)</span>
+              </div>
+              <div class="mhc-actions">
+                <a href="#booking" class="btn-primary btn-block" data-i18n="heroCtaPrimary">এখনই সিরিয়াল বুক করুন</a>
+                <a href="#live-queue" class="btn-outline btn-sm" data-i18n="heroCtaSecondary">লাইভ সিরিয়াল</a>
+              </div>
+            </div>
             <div class="portrait-caption">
               <div>
                 <strong>ইসলাম ডেন্টাল পয়েন্ট • আবেদীন ডেন্টাল কেয়ার</strong>
@@ -295,8 +305,12 @@
           </div>
 
           <div class="field">
-            <label data-i18n="formTime">পছন্দের সময়</label>
+            <div class="slot-label-row">
+              <label data-i18n="formTime" style="margin:0;">পছন্দের সময়</label>
+              <span class="slot-legend-mini"><i class="dot-free"></i> ফাঁকা &nbsp; <i class="dot-booked"></i> বুকড</span>
+            </div>
             <div class="slot-chips" id="bkTimeSlots"></div>
+            <div id="allSlotsFullMsg" class="chamber-hint hidden" style="margin-top:0.5rem;"></div>
             <input type="hidden" id="bkTime" value="17:30" />
           </div>
 
@@ -400,6 +414,24 @@
 
       <!-- TAB 1: Appointments, Payments, Next Visit & Call Approval Status -->
       <div class="admin-panel active" id="apanel-appointments">
+        <!-- Date-Wise Schedule Explorer (কোন তারিখে কতজন আসবে / এসেছিল) -->
+        <div class="date-wise-bar">
+          <div class="date-wise-top">
+            <div>
+              <strong>📅 তারিখ অনুযায়ী রোগীর হিসাব (কোন তারিখে কতজন আসবে বা এসেছিল)</strong>
+              <small class="muted-sm" style="display:block;margin:0;">যেকোনো তারিখ বেছে নিন অথবা নিচের তারিখের বাটনে ক্লিক করুন</small>
+            </div>
+            <div class="date-picker-controls">
+              <input type="date" id="adminDateFilterInput" aria-label="Select date" />
+              <button type="button" class="act-btn" id="adminDateTodayBtn">আজ</button>
+              <button type="button" class="act-btn" id="adminDateTomorrowBtn">আগামীকাল</button>
+              <button type="button" class="act-btn" id="adminDateClearBtn">সব তারিখ</button>
+            </div>
+          </div>
+          <div class="date-chips-scroll" id="adminDateSummaryChips"></div>
+          <div id="adminSelectedDateBanner" class="selected-date-banner hidden"></div>
+        </div>
+
         <div class="panel-toolbar">
           <div class="filter-pills" id="apptFilterPills">
             <button type="button" class="pill active" data-afilter="today">আজকের রোগী</button>

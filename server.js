@@ -1,6 +1,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -20,6 +21,38 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon'
 };
+
+const COMPRESSIBLE = new Set(['.html', '.css', '.js', '.json', '.svg']);
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Referrer-Policy': 'strict-origin-when-cross-origin'
+};
+
+// In-memory static asset cache (handles thousands of concurrent visitors without disk I/O bottleneck)
+const assetCache = new Map();
+function getCachedAsset(filePath) {
+  const stat = fs.statSync(filePath);
+  const prev = assetCache.get(filePath);
+  if (prev && prev.mtimeMs === stat.mtimeMs) return prev;
+  const raw = fs.readFileSync(filePath);
+  const ext = path.extname(filePath).toLowerCase();
+  const gz = COMPRESSIBLE.has(ext) ? zlib.gzipSync(raw, { level: 6 }) : null;
+  const entry = { mtimeMs: stat.mtimeMs, raw, gz, ext, etag: `"${stat.size}-${Math.floor(stat.mtimeMs)}"` };
+  assetCache.set(filePath, entry);
+  return entry;
+}
+
+// Lightweight sliding-window rate limiter for API routes (30 req / min per IP)
+const ipHits = new Map();
+function isRateLimited(ip) {
+  const now = Date.now();
+  const list = (ipHits.get(ip) || []).filter((t) => now - t < 60000);
+  list.push(now);
+  ipHits.set(ip, list);
+  if (ipHits.size > 5000) ipHits.clear();
+  return list.length > 30;
+}
 
 async function sbRpc(fn, body = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
@@ -41,7 +74,7 @@ function readBody(req) {
     let data = '';
     req.on('data', (chunk) => {
       data += chunk;
-      if (data.length > 1e6) req.destroy();
+      if (data.length > 262144) req.destroy();
     });
     req.on('end', () => resolve(data));
     req.on('error', reject);
@@ -65,20 +98,30 @@ function normalizeBdPhone(phone = '') {
 }
 
 function sendJson(res, code, payload) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(payload));
 }
 
 function sendXml(res, twiml) {
-  res.writeHead(200, { 'Content-Type': 'text/xml; charset=utf-8' });
+  res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/xml; charset=utf-8' });
   res.end(`<?xml version="1.0" encoding="UTF-8"?>\n${twiml}`);
 }
 
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const clientIp = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().split(',')[0].trim();
 
-    // 1. Outbound Real Twilio IVR Call Trigger (called by Admin Panel)
+    if (url.pathname.startsWith('/api/') && isRateLimited(clientIp)) {
+      return sendJson(res, 429, { ok: false, error: 'Too many requests. Please wait a minute.' });
+    }
+
+    // Health check for hosting platforms (Render / Railway / Fly)
+    if (url.pathname === '/health') {
+      return sendJson(res, 200, { ok: true, status: 'healthy' });
+    }
+
+    // 1. Outbound Real Twilio IVR Call Trigger
     if (url.pathname === '/api/ivr/call' && req.method === 'POST') {
       const payload = JSON.parse((await readBody(req)) || '{}');
       const { adminPass, appointmentId, patientPhone, patientName, appointmentTime } = payload;
@@ -138,9 +181,7 @@ const server = http.createServer(async (req, res) => {
       const baseScript =
         (stateRows[0] && stateRows[0].ivr_script_bn) ||
         'আসসালামু আলাইকুম। ডাঃ মোঃ মফিজুল ইসলাম রাসেলের ডেন্টাল চেম্বার থেকে বলছি। আজ আপনার একটি অ্যাপয়েন্টমেন্ট রয়েছে। আপনি যদি আজ নির্দিষ্ট সময়ে আসতে পারেন তবে ১ চাপুন। আর না আসতে পারলে ২ চাপুন।';
-      const personalized = name
-        ? `${name}, ${baseScript} আপনার সময় ${time || 'আজ বিকাল'}।`
-        : baseScript;
+      const personalized = name ? `${name}, ${baseScript} আপনার সময় ${time || 'আজ বিকাল'}।` : baseScript;
       const gatherUrl = `/api/ivr/gather?id=${encodeURIComponent(id)}`;
 
       return sendXml(
@@ -154,11 +195,10 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
-    // 3. Twilio Gather Webhook: Patient Pressed 1 or 2 on Phone Keypad
+    // 3. Twilio Gather Webhook: Patient Pressed 1 or 2
     if (url.pathname === '/api/ivr/gather' && req.method === 'POST') {
       const id = url.searchParams.get('id') || '';
-      const raw = await readBody(req);
-      const params = new URLSearchParams(raw);
+      const params = new URLSearchParams(await readBody(req));
       const digit = params.get('Digits') || '';
 
       if (id && (digit === '1' || digit === '2')) {
@@ -175,37 +215,42 @@ const server = http.createServer(async (req, res) => {
       return sendXml(res, `<Response><Say language="bn-IN">${xmlEscape(replySpeech)}</Say></Response>`);
     }
 
-    // 4. Static Asset Server
+    // 4. High-Throughput Cached & Gzipped Static Asset Server
     let reqPath = url.pathname === '/' ? '/index.html' : url.pathname;
     const safePath = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
-    const filePath = path.join(PUBLIC_DIR, safePath);
+    let filePath = path.join(PUBLIC_DIR, safePath);
 
     if (!filePath.startsWith(PUBLIC_DIR)) {
-      res.writeHead(403);
+      res.writeHead(403, SECURITY_HEADERS);
       return res.end('Forbidden');
     }
+    if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      filePath = path.join(PUBLIC_DIR, 'index.html');
+    }
 
-    fs.readFile(filePath, (err, content) => {
-      if (err) {
-        fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (err2, fallback) => {
-          if (err2) {
-            res.writeHead(404);
-            return res.end('Not found');
-          }
-          res.writeHead(200, { 'Content-Type': MIME['.html'] });
-          res.end(fallback);
-        });
-        return;
-      }
-      const ext = path.extname(filePath).toLowerCase();
-      res.writeHead(200, {
-        'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.png' || ext === '.jpg' ? 'public, max-age=86400' : 'no-cache'
-      });
-      res.end(content);
+    const asset = getCachedAsset(filePath);
+    if (req.headers['if-none-match'] === asset.etag) {
+      res.writeHead(304, { ...SECURITY_HEADERS, ETag: asset.etag });
+      return res.end();
+    }
+
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    const useGzip = Boolean(asset.gz && acceptEnc.includes('gzip'));
+    const cacheHdr =
+      asset.ext === '.png' || asset.ext === '.jpg'
+        ? 'public, max-age=86400, immutable'
+        : 'public, max-age=60, must-revalidate';
+
+    res.writeHead(200, {
+      ...SECURITY_HEADERS,
+      'Content-Type': MIME[asset.ext] || 'application/octet-stream',
+      'Cache-Control': cacheHdr,
+      ETag: asset.etag,
+      ...(useGzip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {})
     });
+    res.end(useGzip ? asset.gz : asset.raw);
   } catch (err) {
-    sendJson(res, 500, { ok: false, error: err.message });
+    sendJson(res, 500, { ok: false, error: 'Internal server error' });
   }
 });
 

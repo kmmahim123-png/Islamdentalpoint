@@ -43,11 +43,14 @@ const state = {
   selectedServiceCat: 'all',
   selectedCase: 'crown',
   selectedMapChamber: 'islam-dental',
+  bookedSlots: new Set(),
   // Admin state
   adminPass: localStorage.getItem('dr_rasel_admin_pass') || '',
   isAdminUnlocked: false,
   appointments: [],
   transactions: [],
+  dateSummary: [],
+  selectedAdminDate: '',
   twilio: { sid: '', from: '', webhook_base: '', configured: false },
   apptFilter: 'today',
   financePeriod: 'monthly',
@@ -407,13 +410,38 @@ function renderBookingSelectors() {
 
   if (!$('bkDate').value) $('bkDate').value = todayIso();
 
-  const curSlot = $('bkTime').value || '17:30';
-  $('bkTimeSlots').innerHTML = TIME_SLOTS.map(
-    (slot) =>
-      `<button type="button" class="slot-chip ${slot.value === curSlot ? 'active' : ''}" data-slot="${slot.value}">${slot[lang]}</button>`
-  ).join('');
+  let curSlot = $('bkTime').value || '17:30';
+  if (state.bookedSlots.has(curSlot)) {
+    const firstFree = TIME_SLOTS.find((s) => !state.bookedSlots.has(s.value));
+    curSlot = firstFree ? firstFree.value : '';
+    $('bkTime').value = curSlot;
+  }
 
-  $('bkTimeSlots').querySelectorAll('.slot-chip').forEach((btn) => {
+  const allFull = TIME_SLOTS.every((s) => state.bookedSlots.has(s.value));
+  const fullMsg = $('allSlotsFullMsg');
+  if (fullMsg) {
+    if (allFull) {
+      fullMsg.textContent =
+        lang === 'bn'
+          ? 'দুঃখিত, এই তারিখের সব সময় বুক হয়ে গেছে। অনুগ্রহ করে অন্য একটি তারিখ বেছে নিন।'
+          : 'All time slots for this date are booked. Please choose another date.';
+      fullMsg.classList.remove('hidden');
+    } else {
+      fullMsg.classList.add('hidden');
+    }
+  }
+  if ($('bkSubmitBtn')) $('bkSubmitBtn').disabled = allFull;
+
+  $('bkTimeSlots').innerHTML = TIME_SLOTS.map((slot) => {
+    const isBooked = state.bookedSlots.has(slot.value);
+    const isActive = !isBooked && slot.value === curSlot;
+    return `<button type="button" class="slot-chip ${isActive ? 'active' : ''} ${isBooked ? 'slot-booked' : ''}" data-slot="${slot.value}" ${isBooked ? 'disabled' : ''}>
+      <span>${slot[lang]}</span>
+      ${isBooked ? `<small>${lang === 'bn' ? 'বুকড' : 'Booked'}</small>` : ''}
+    </button>`;
+  }).join('');
+
+  $('bkTimeSlots').querySelectorAll('.slot-chip:not([disabled])').forEach((btn) => {
     btn.addEventListener('click', () => {
       $('bkTime').value = btn.dataset.slot;
       renderBookingSelectors();
@@ -421,6 +449,19 @@ function renderBookingSelectors() {
   });
 
   updateChamberDayHint();
+}
+
+async function loadBookedSlots() {
+  const dateVal = $('bkDate').value || todayIso();
+  const chVal = $('bkChamber').value || 'islam-dental';
+  const { data, error } = await sb.rpc('get_booked_slots', {
+    p_date: dateVal,
+    p_chamber_id: chVal
+  });
+  if (!error && Array.isArray(data)) {
+    state.bookedSlots = new Set(data);
+    renderBookingSelectors();
+  }
 }
 
 function updateChamberDayHint() {
@@ -457,17 +498,36 @@ async function loadPublicData() {
   if (qRes.data) state.queueSummary = qRes.data;
 
   applyLanguage();
+  await loadBookedSlots();
 }
 
+let realtimeDebounceTimer = null;
 function setupRealtime() {
   sb.channel('clinic-live-channel')
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'clinic_state' },
-      async (payload) => {
-        if (payload.new) state.clinicState = payload.new;
-        await loadPublicData();
-        if (state.isAdminUnlocked) await loadAdminDashboard(true);
+      (payload) => {
+        // Apply clinic_state instantly in memory (zero extra DB query for 1000+ viewers)
+        if (payload.new) {
+          state.clinicState = payload.new;
+          renderLiveStatus();
+        }
+        // Jittered debounce avoids thundering-herd spikes when many users are online
+        clearTimeout(realtimeDebounceTimer);
+        const jitter = 600 + Math.floor(Math.random() * 1600);
+        realtimeDebounceTimer = setTimeout(async () => {
+          const qRes = await sb.rpc('get_queue_summary', {
+            p_date: todayIso(),
+            p_chamber_id: state.clinicState.active_chamber_id
+          });
+          if (qRes.data) {
+            state.queueSummary = qRes.data;
+            renderLiveStatus();
+          }
+          await loadBookedSlots();
+          if (state.isAdminUnlocked) await loadAdminDashboard(true);
+        }, jitter);
       }
     )
     .subscribe();
@@ -516,9 +576,16 @@ async function handlePublicBooking(e) {
     $('publicBookingForm').reset();
     $('bkDate').value = todayIso();
     showToast(`সিরিয়াল #${serialBn} সফলভাবে বুক হয়েছে!`);
+    await loadBookedSlots();
     await loadPublicData();
   } catch (err) {
-    showToast(err.message || 'বুকিং সম্পন্ন করা যায়নি');
+    const rawMsg = err.message || 'বুকিং সম্পন্ন করা যায়নি';
+    if (rawMsg.includes('SLOT_TAKEN') || rawMsg.includes('uq_appointments_active_slot')) {
+      showToast('দুঃখিত, এই সময়টি ইতিমধ্যে বুক হয়ে গেছে! অন্য একটি ফাঁকা সময় বেছে নিন।');
+      await loadBookedSlots();
+    } else {
+      showToast(rawMsg);
+    }
   } finally {
     btn.disabled = false;
     btn.textContent = I18N[state.lang].formSubmit;
@@ -603,16 +670,112 @@ async function loadAdminDashboard(silent = false) {
   }
   state.appointments = data.appointments || [];
   state.transactions = data.transactions || [];
+  state.dateSummary = data.date_summary || [];
   state.services = data.services || [];
   state.chambers = data.chambers || [];
   if (data.clinic_state) state.clinicState = data.clinic_state;
   if (data.twilio) state.twilio = data.twilio;
 
   renderAdminTopStrip();
+  renderAdminDateWiseBar();
   renderAdminAppointments();
   renderAdminFinance();
   renderAdminIvrTab();
   renderAdminPricingTab();
+}
+
+function renderAdminDateWiseBar() {
+  const today = todayIso();
+  const tmr = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 10);
+
+  if ($('adminDateFilterInput')) {
+    $('adminDateFilterInput').value = state.selectedAdminDate || '';
+  }
+
+  const chipsWrap = $('adminDateSummaryChips');
+  if (chipsWrap) {
+    // Fallback compute dateSummary client-side if SQL upgrade hasn't run yet
+    const summaryList = state.dateSummary.length
+      ? state.dateSummary
+      : Object.values(
+          state.appointments.reduce((acc, a) => {
+            const d = a.appointment_date;
+            if (!acc[d]) {
+              acc[d] = {
+                appointment_date: d,
+                total_count: 0,
+                confirmed_count: 0,
+                completed_count: 0,
+                total_paid: 0,
+                total_due: 0
+              };
+            }
+            if (a.status !== 'cancelled') {
+              acc[d].total_count++;
+              if (a.call_status === 'confirmed_press_1' || a.status === 'confirmed') acc[d].confirmed_count++;
+              if (a.status === 'completed') acc[d].completed_count++;
+              acc[d].total_paid += Number(a.paid_amount || 0);
+              acc[d].total_due += Math.max(0, Number(a.total_fee || 0) - Number(a.paid_amount || 0));
+            }
+            return acc;
+          }, {})
+        ).sort((a, b) => (a.appointment_date < b.appointment_date ? 1 : -1));
+
+    chipsWrap.innerHTML = summaryList
+      .map((ds) => {
+        const tag =
+          ds.appointment_date === today
+            ? 'আজ'
+            : ds.appointment_date === tmr
+              ? 'আগামীকাল'
+              : ds.appointment_date < today
+                ? 'গত'
+                : 'আসন্ন';
+        const isActive = state.selectedAdminDate === ds.appointment_date;
+        return `
+          <button type="button" class="date-chip-btn ${isActive ? 'active' : ''}" data-pick-date="${ds.appointment_date}">
+            <strong>${escapeHtml(ds.appointment_date)} (${tag})</strong>
+            <span>মোট ${toBnDigits(ds.total_count, 'bn')} জন • ✓ ${toBnDigits(ds.confirmed_count, 'bn')}</span>
+          </button>`;
+      })
+      .join('');
+
+    chipsWrap.querySelectorAll('[data-pick-date]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.selectedAdminDate = btn.dataset.pickDate;
+        state.apptFilter = 'bydate';
+        $('apptFilterPills').querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
+        renderAdminDateWiseBar();
+        renderAdminAppointments();
+      });
+    });
+
+    const banner = $('adminSelectedDateBanner');
+    if (banner) {
+      if (state.selectedAdminDate) {
+        const matched = summaryList.find((x) => x.appointment_date === state.selectedAdminDate) || {
+          total_count: 0,
+          confirmed_count: 0,
+          completed_count: 0,
+          total_paid: 0,
+          total_due: 0
+        };
+        const tense = state.selectedAdminDate < today ? 'এসেছিল' : 'আসবে';
+        banner.innerHTML = `
+          <span>📅 তারিখ: <b>${escapeHtml(state.selectedAdminDate)}</b></span>
+          <span>👥 মোট রোগী (${tense}): <b>${toBnDigits(matched.total_count, 'bn')} জন</b></span>
+          <span>✓ আসবো কনফার্মড: <b>${toBnDigits(matched.confirmed_count, 'bn')} জন</b></span>
+          <span>✅ সম্পন্ন: <b>${toBnDigits(matched.completed_count, 'bn')} জন</b></span>
+          <span>💰 জমা: <b>${formatBdt(matched.total_paid, 'bn')}</b> • বাকি: <b>${formatBdt(matched.total_due, 'bn')}</b></span>
+        `;
+        banner.classList.remove('hidden');
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+  }
 }
 
 function renderAdminTopStrip() {
@@ -652,6 +815,9 @@ function renderAdminAppointments() {
       if (!hay.includes(q)) return false;
     }
     const due = Number(a.total_fee || 0) - Number(a.paid_amount || 0);
+    if (state.selectedAdminDate && state.apptFilter === 'bydate') {
+      return a.appointment_date === state.selectedAdminDate;
+    }
     if (state.apptFilter === 'today') return a.appointment_date === today;
     if (state.apptFilter === 'upcoming') return a.appointment_date > today;
     if (state.apptFilter === 'approved')
@@ -1364,8 +1530,14 @@ function bindEvents() {
   });
 
   // Booking & Lookup
-  $('bkChamber').addEventListener('change', updateChamberDayHint);
-  $('bkDate').addEventListener('change', updateChamberDayHint);
+  $('bkChamber').addEventListener('change', () => {
+    updateChamberDayHint();
+    loadBookedSlots();
+  });
+  $('bkDate').addEventListener('change', () => {
+    updateChamberDayHint();
+    loadBookedSlots();
+  });
   $('publicBookingForm').addEventListener('submit', handlePublicBooking);
   $('patientLookupForm').addEventListener('submit', handlePatientLookup);
 
@@ -1466,12 +1638,34 @@ function bindEvents() {
     });
   });
 
+  // Admin Date-Wise Filter Controls
+  const selectAdminDate = (iso) => {
+    state.selectedAdminDate = iso;
+    state.apptFilter = iso ? 'bydate' : 'all';
+    $('apptFilterPills').querySelectorAll('.pill').forEach((p) => {
+      p.classList.toggle('active', !iso && p.dataset.afilter === 'all');
+    });
+    renderAdminDateWiseBar();
+    renderAdminAppointments();
+  };
+  $('adminDateFilterInput').addEventListener('change', (e) => selectAdminDate(e.target.value));
+  $('adminDateTodayBtn').addEventListener('click', () => selectAdminDate(todayIso()));
+  $('adminDateTomorrowBtn').addEventListener('click', () => {
+    const tmr = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000)
+      .toISOString()
+      .slice(0, 10);
+    selectAdminDate(tmr);
+  });
+  $('adminDateClearBtn').addEventListener('click', () => selectAdminDate(''));
+
   // Appointment Filters & Search
   $('apptFilterPills').querySelectorAll('.pill').forEach((btn) => {
     btn.addEventListener('click', () => {
+      state.selectedAdminDate = '';
       state.apptFilter = btn.dataset.afilter;
       $('apptFilterPills').querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
       btn.classList.add('active');
+      renderAdminDateWiseBar();
       renderAdminAppointments();
     });
   });
