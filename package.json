@@ -1,0 +1,12 @@
+{
+  "name": "islam-dental-point",
+  "version": "1.0.0",
+  "description": "Dr. Md. Mofizul Islam (Rasel) - Dental Clinic Website, Admin Ledger & Automated Bangla IVR System",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

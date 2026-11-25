@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B392E" />
+  <title>ডাঃ মোঃ মফিজুল ইসলাম (রাসেল) | ইসলাম ডেন্টাল পয়েন্ট ও আবেদীন ডেন্টাল কেয়ার</title>
+  <meta name="description" content="ডাঃ মোঃ মফিজুল ইসলাম (রাসেল) — বিডিএস (ঢাকা ডেন্টাল কলেজ), বিসিএস (স্বাস্থ্য), প্রস্থডোনটিক্স (বিএসএমএমইউ)। ইসলাম ডেন্টাল পয়েন্ট ও আবেদীন ডেন্টাল কেয়ার, দনিয়া, ঢাকা।" />
+  <link rel="icon" type="image/png" href="/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,500&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Serif+Bengali:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Top Clinical Status Bar -->
+  <div class="top-ribbon no-print">
+    <div class="container ribbon-inner">
+      <div class="ribbon-live">
+        <span class="pulse-dot" id="ribbonDot"></span>
+        <span id="ribbonStatusText">লোড হচ্ছে...</span>
+      </div>
+      <div class="ribbon-right">
+        <span>বিসিএস (স্বাস্থ্য) • বিএসএমএমইউ (পিজি হাসপাতাল)</span>
+        <a href="tel:+8801784676307" class="ribbon-phone">📞 ০১৭৮৪-৬৭৬৩০৭</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sticky Editorial Header -->
+  <header class="site-header no-print" id="siteHeader">
+    <div class="container header-inner">
+      <a href="#top" class="brand" id="brandHomeBtn">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <path d="M11.5 7.5C8.5 7.5 6.5 10.2 6.5 13.8C6.5 18.2 8.7 21.8 10.2 27.2C10.9 29.7 12.6 29.9 13.6 27.6L15.6 22.8C16.3 21.1 19.7 21.1 20.4 22.8L22.4 27.6C23.4 29.9 25.1 29.7 25.8 27.2C27.3 21.8 29.5 18.2 29.5 13.8C29.5 10.2 27.5 7.5 24.5 7.5C21.8 7.5 19.9 9 18 9C16.1 9 14.2 7.5 11.5 7.5Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <div class="brand-copy">
+          <strong id="brandDoctorName">ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)</strong>
+          <small data-i18n="brandSub">ইসলাম ডেন্টাল পয়েন্ট • আবেদীন ডেন্টাল কেয়ার</small>
+        </div>
+      </a>
+
+      <nav class="main-nav" id="publicNav">
+        <a href="#about" data-i18n="navAbout">বিশেষজ্ঞ পরিচিতি</a>
+        <a href="#live-queue" data-i18n="navLive">লাইভ সিরিয়াল</a>
+        <a href="#services" data-i18n="navServices">চিকিৎসা ও ফি</a>
+        <a href="#smile-gallery" data-i18n="navCases">স্মাইল গ্যালারি</a>
+        <a href="#chambers" data-i18n="navChambers">চেম্বার ও ম্যাপ</a>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="lang-switch" id="langSwitchBtn" aria-label="Switch Language">
+          <span class="lang-opt active" data-lang="bn">বাংলা</span>
+          <span class="lang-opt" data-lang="en">EN</span>
+        </button>
+        <button type="button" class="btn-ghost" id="openAdminBtn" data-i18n="doctorLogin">ডক্টর প্যানেল</button>
+        <a href="#booking" class="btn-primary header-book-btn" data-i18n="navBook">অ্যাপয়েন্টমেন্ট নিন</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== PUBLIC CLINIC WEBSITE ==================== -->
+  <main id="publicView" class="no-print">
+    <!-- Hero / 01 Specialist Editorial Section -->
+    <section class="hero-section" id="about">
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <div class="eyebrow-pill">
+            <span class="brass-line"></span>
+            <span data-i18n="heroEyebrow">বিডিএস (ঢাকা ডেন্টাল কলেজ) • বিসিএস (স্বাস্থ্য) • বিএসএমএমইউ</span>
+          </div>
+          <h1 class="hero-title" data-i18n="heroHeadline">নিখুঁত দাঁতের যত্ন ও আধুনিক প্রস্থডোনটিক্স চিকিৎসা</h1>
+          <div class="doctor-highlight-card">
+            <h2 id="heroDocName">ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)</h2>
+            <p class="doc-sub" id="heroDocTitle">বিসিএস (স্বাস্থ্য) ডেন্টাল সার্জন ও প্রস্থডোনটিক্স বিশেষজ্ঞ (অন কোর্স)</p>
+            <ul class="degree-list" id="heroDegreeList"></ul>
+          </div>
+          <p class="hero-bio" id="heroBio"></p>
+
+          <div class="hero-cta-row">
+            <a href="#booking" class="btn-primary btn-lg" data-i18n="heroCtaPrimary">সিরিয়াল বুক করুন</a>
+            <a href="#live-queue" class="btn-outline btn-lg" data-i18n="heroCtaSecondary">লাইভ সিরিয়াল দেখুন</a>
+            <button type="button" class="btn-text" id="viewCardModalBtn" data-i18n="viewCardBtn">ভিজিটিং কার্ড দেখুন ↗</button>
+          </div>
+
+          <div class="editorial-metrics">
+            <div class="metric-item">
+              <small data-i18n="statExpLabel">সরকারি ও বিশেষায়িত অভিজ্ঞতা</small>
+              <strong data-i18n="statExpVal">বিসিএস (স্বাস্থ্য)</strong>
+            </div>
+            <div class="metric-item">
+              <small data-i18n="statSpecLabel">উচ্চতর বিশেষায়ন (বিএসএমএমইউ)</small>
+              <strong data-i18n="statSpecVal">প্রস্থডোনটিক্স</strong>
+            </div>
+            <div class="metric-item">
+              <small data-i18n="statSterileLabel">শতভাগ জীবাণুমুক্ত স্টেরিলাইজেশন</small>
+              <strong data-i18n="statSterileVal">অটোক্লেভ গ্রেড-বি</strong>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-portrait-col reveal">
+          <div class="portrait-frame">
+            <div class="portrait-badge-top">BCS (Health) • Dental Surgeon</div>
+            <img src="/doctor-rasel.jpg" alt="ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)" class="doctor-portrait" loading="eager" />
+            <div class="portrait-caption">
+              <div>
+                <strong>ইসলাম ডেন্টাল পয়েন্ট • আবেদীন ডেন্টাল কেয়ার</strong>
+                <span>দনিয়া — ধোলাইপাড় ও কদমতলী, ঢাকা</span>
+              </div>
+              <a href="tel:+8801784676307" class="caption-call">কল করুন</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 02 Live Serial Tracker & Patient Self-Lookup -->
+    <section class="section-block surface-warm" id="live-queue">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-index" data-i18n="sec02">০২ — লাইভ চেম্বার সিরিয়াল ও বুকিং ট্র্যাকার</span>
+          <p class="section-notice" id="publicDoctorNotice"></p>
+        </div>
+
+        <div class="live-grid">
+          <div class="live-token-card reveal">
+            <div class="live-card-top">
+              <span class="live-pill" id="liveQueueStatusBadge">চেম্বার খোলা আছে</span>
+              <span class="live-chamber-tag" id="liveActiveChamberName">ইসলাম ডেন্টাল পয়েন্ট</span>
+            </div>
+            <div class="live-number-wrap">
+              <small data-i18n="currentSerialLabel">চেম্বারে এখন চলছে সিরিয়াল নম্বর</small>
+              <div class="live-big-serial" id="liveCurrentSerial">#০২</div>
+            </div>
+            <div class="live-stats-row">
+              <div>
+                <span data-i18n="todayTotalBooked">আজকের মোট সিরিয়াল</span>
+                <strong id="liveTodayTotal">০৩</strong>
+              </div>
+              <div>
+                <span>কনফার্মড উপস্থিতি</span>
+                <strong id="liveTodayConfirmed">০১</strong>
+              </div>
+              <div>
+                <span>রোগী দেখার সময়</span>
+                <strong>বিকাল ৫টা – রাত ১০টা</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="lookup-card reveal">
+            <h3 data-i18n="checkBookingTitle">আপনার সিরিয়াল, পেমেন্ট ও পরবর্তী ডেট দেখুন</h3>
+            <p class="muted-sm">বুকিং দেওয়ার পর আপনার সিরিয়াল নম্বর, কলের কনফার্মেশন স্ট্যাটাস, কত টাকা জমা/বাকি এবং আবার কবে আসতে হবে তা মোবাইল নম্বর দিয়ে দেখুন।</p>
+            <form id="patientLookupForm" class="lookup-form">
+              <input type="tel" id="lookupPhoneInput" required data-i18n-placeholder="checkBookingPlaceholder" placeholder="আপনার মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)" />
+              <button type="submit" class="btn-primary" data-i18n="checkBookingBtn">খুঁজুন</button>
+            </form>
+            <div id="lookupResults" class="lookup-results"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 03 Treatments & Transparent Pricing -->
+    <section class="section-block" id="services">
+      <div class="container">
+        <div class="section-head split-head reveal">
+          <div>
+            <span class="section-index" data-i18n="sec03">০৩ — চিকিৎসাসমূহ ও স্বচ্ছ প্রাইসিং</span>
+            <h2 class="section-title">আধুনিক দন্ত চিকিৎসা ও প্রস্থডোনটিক্স সেবা</h2>
+          </div>
+          <div class="filter-pills" id="serviceFilterBar">
+            <button type="button" class="pill active" data-cat="all" data-i18n="catAll">সব সেবা</button>
+            <button type="button" class="pill" data-cat="prosthodontics" data-i18n="catProstho">ক্যাপ, ব্রিজ ও ডেনচার</button>
+            <button type="button" class="pill" data-cat="endodontics" data-i18n="catEndo">রুট ক্যানেল</button>
+            <button type="button" class="pill" data-cat="general" data-i18n="catGeneral">চেকআপ ও স্কেলিং</button>
+            <button type="button" class="pill" data-cat="cosmetic" data-i18n="catCosmetic">ফিলিং, হোয়াইটেনিং ও সার্জারি</button>
+          </div>
+        </div>
+
+        <div class="services-grid" id="servicesGrid"></div>
+      </div>
+    </section>
+
+    <!-- 04 Interactive Before / After Smile Transformation -->
+    <section class="section-block surface-forest" id="smile-gallery">
+      <div class="container">
+        <div class="section-head split-head light-head reveal">
+          <div>
+            <span class="section-index bronze-text" data-i18n="sec04">০৪ — বিফোর ও আফটার স্মাইল ট্রান্সফরমেশন</span>
+            <h2 class="section-title light-title">স্লাইডার টেনে চিকিৎসার আগের ও পরের পার্থক্য দেখুন</h2>
+          </div>
+          <div class="filter-pills dark-pills" id="caseSwitcher">
+            <button type="button" class="pill active" data-case="crown">জিরকোনিয়া ক্রাউন ও ব্রিজ</button>
+            <button type="button" class="pill" data-case="whitening">স্কেলিং ও স্মাইল হোয়াইটেনিং</button>
+          </div>
+        </div>
+
+        <div class="ba-showcase reveal">
+          <div class="ba-stage" id="baStage">
+            <!-- AFTER Layer (Full width base) -->
+            <div class="ba-layer ba-after" id="baAfterGraphic"></div>
+            <!-- BEFORE Layer (Clipped by slider %) -->
+            <div class="ba-layer ba-before" id="baBeforeGraphic"></div>
+            <span class="ba-tag ba-tag-before">চিকিৎসার আগে (Before)</span>
+            <span class="ba-tag ba-tag-after">চিকিৎসার পরে (After)</span>
+            <div class="ba-handle" id="baHandle" style="left: 50%">
+              <div class="ba-knob">↔</div>
+            </div>
+            <input type="range" min="5" max="95" value="50" id="baRange" class="ba-range-input" aria-label="Before and after smile comparison slider" />
+          </div>
+          <div class="ba-caption-box" id="baCaseDesc">
+            <h3>প্রাকৃতিক রঙের জিরকোনিয়া সিরামিক ক্রাউন (Prosthodontics)</h3>
+            <p>ভাঙা, ফাঁকা বা রুট ক্যানেল করা দুর্বল দাঁতে বিএসএমএমইউ মানের নিখুঁত কালার-ম্যাচড জিরকোনিয়া ক্যাপ বসানোর পর স্বাভাবিক হাসির পূর্ণতা।</p>
+            <a href="#booking" class="btn-bronze">স্মাইল কনসালটেশন বুক করুন →</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 05 Dual Chambers & Interactive Google Map -->
+    <section class="section-block" id="chambers">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="section-index" data-i18n="sec05">০৫ — চেম্বারসমূহ ও গুগল ম্যাপ লোকেশন</span>
+          <h2 class="section-title">দনিয়া ও ধোলাইপাড় এলাকায় দুইটি সুপরিসর চেম্বার</h2>
+        </div>
+
+        <div class="chambers-layout">
+          <div class="chamber-cards-col" id="chamberCardsList"></div>
+          <div class="map-frame-wrap reveal">
+            <iframe
+              id="chamberMapIframe"
+              title="Islam Dental Point & Dania Dhaka Map"
+              src="https://www.openstreetmap.org/export/embed.html?bbox=90.4310%2C23.6965%2C90.4515%2C23.7070&amp;layer=mapnik&amp;marker=23.7018%2C90.4412"
+              loading="lazy"
+            ></iframe>
+            <div class="map-footer-bar">
+              <div>
+                <strong id="mapActiveTitle">ইসলাম ডেন্টাল পয়েন্ট</strong>
+                <small id="mapActiveAddr">৭৬৮ দনিয়া - ধোলাইপাড় রোড, ঢাকা</small>
+              </div>
+              <a href="https://maps.app.goo.gl/cHWpYoLixBeQ1SYP9" target="_blank" rel="noopener noreferrer" class="btn-primary btn-sm" data-i18n="openMapBtn">গুগল ম্যাপে ডিরেকশন দেখুন ↗</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 06 Online Appointment Booking -->
+    <section class="section-block surface-warm" id="booking">
+      <div class="container booking-layout">
+        <div class="booking-intro reveal">
+          <span class="section-index" data-i18n="sec06">০৬ — অনলাইন অ্যাপয়েন্টমেন্ট বুকিং</span>
+          <h2 class="section-title">ঘরে বসেই আপনার সিরিয়াল নিশ্চিত করুন</h2>
+          <p class="booking-lead">অ্যাপয়েন্টমেন্ট বুক করলে সাথে সাথে আপনার সিরিয়াল নম্বর পেয়ে যাবেন। অ্যাপয়েন্টমেন্টের নির্ধারিত সময়ের আগে আমাদের সিস্টেম থেকে আপনার ফোনে স্বয়ংক্রিয় কনফার্মেশন কল যাবে।</p>
+
+          <div class="auto-call-explainer">
+            <div class="explainer-icon">📞</div>
+            <div>
+              <strong>স্মার্ট অটোমেটিক ভয়েস কল রিমাইন্ডার</strong>
+              <p>অ্যাপয়েন্টমেন্টের দিন আপনার ফোনে কল যাবে—আপনি আসতে পারলে ফোনে <b>১ চাপলেই</b> ডাক্তারের ড্যাশবোর্ডে আপনার সিরিয়াল <b>‘আসবো (Approved)’</b> হিসেবে নিশ্চিত হয়ে যাবে!</p>
+            </div>
+          </div>
+
+          <div id="bookingSuccessTicket" class="serial-ticket hidden"></div>
+        </div>
+
+        <form id="publicBookingForm" class="booking-form-card reveal">
+          <div class="form-row-2">
+            <div class="field">
+              <label for="bkChamber" data-i18n="formChamber">চেম্বার নির্বাচন করুন</label>
+              <select id="bkChamber" required></select>
+            </div>
+            <div class="field">
+              <label for="bkService" data-i18n="formService">চিকিৎসার ধরন</label>
+              <select id="bkService" required></select>
+            </div>
+          </div>
+
+          <div id="chamberDayHint" class="chamber-hint hidden"></div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="bkDate" data-i18n="formDate">অ্যাপয়েন্টমেন্টের তারিখ</label>
+              <input type="date" id="bkDate" required />
+            </div>
+            <div class="field">
+              <label for="bkAge" data-i18n="formAge">বয়স</label>
+              <input type="number" id="bkAge" min="1" max="115" placeholder="যেমন: ৩২" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label data-i18n="formTime">পছন্দের সময়</label>
+            <div class="slot-chips" id="bkTimeSlots"></div>
+            <input type="hidden" id="bkTime" value="17:30" />
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label for="bkName" data-i18n="formName">রোগীর পূর্ণ নাম</label>
+              <input type="text" id="bkName" required placeholder="আপনার নাম লিখুন" />
+            </div>
+            <div class="field">
+              <label for="bkPhone" data-i18n="formPhone">মোবাইল নম্বর (কনফার্মেশন কল যাবে)</label>
+              <input type="tel" id="bkPhone" required placeholder="017XXXXXXXX" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="bkNotes" data-i18n="formNotes">দাঁতের সমস্যা সংক্ষেপে লিখুন (ঐচ্ছিক)</label>
+            <textarea id="bkNotes" rows="2" placeholder="যেমন: দাঁতে ব্যথা, ক্যাপ বসানো বা স্কেলিং..."></textarea>
+          </div>
+
+          <button type="submit" class="btn-primary btn-block btn-lg" id="bkSubmitBtn" data-i18n="formSubmit">অ্যাপয়েন্টমেন্ট নিশ্চিত করুন</button>
+        </form>
+      </div>
+    </section>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong>ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)</strong>
+          <p>বিডিএস (ঢাকা ডেন্টাল কলেজ) • বিসিএস (স্বাস্থ্য) • এম.এস রেসিডেন্ট, প্রস্থডোনটিক্স (বিএসএমএমইউ)</p>
+        </div>
+        <div class="footer-links">
+          <a href="tel:+8801784676307">📞 ০১৭৮৪-৬৭৬৩০৭</a>
+          <a href="https://maps.app.goo.gl/cHWpYoLixBeQ1SYP9" target="_blank" rel="noopener">📍 গুগল ম্যাপ</a>
+          <button type="button" class="footer-admin-link" id="footerAdminBtn">ডক্টর লগইন</button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Mobile Ergonomic Sticky Quick Bar -->
+    <div class="mobile-quick-bar">
+      <a href="#live-queue" class="mq-item">লাইভ সিরিয়াল</a>
+      <a href="#booking" class="mq-item mq-primary">সিরিয়াল নিন</a>
+      <a href="tel:+8801784676307" class="mq-item">কল করুন</a>
+    </div>
+  </main>
+
+  <!-- ==================== DOCTOR ADMIN PANEL (UNLOCKED BY ddn123) ==================== -->
+  <section id="adminView" class="admin-shell hidden no-print">
+    <div class="admin-topbar">
+      <div class="container admin-topbar-inner">
+        <div class="admin-title-group">
+          <span class="admin-pill">DOCTOR COMMAND CENTER</span>
+          <h2>ডাঃ মোঃ মফিজুল ইসলাম (রাসেল) — অ্যাডমিন প্যানেল</h2>
+        </div>
+        <div class="admin-top-actions">
+          <!-- ADMIN-ONLY PWA DOWNLOAD BUTTON (Never visible to public users!) -->
+          <button type="button" class="btn-install-pwa" id="adminInstallPwaBtn">
+            ⬇ ডক্টর অ্যাপ ডাউনলোড করুন
+          </button>
+          <button type="button" class="btn-outline-light" id="adminRefreshBtn">↻ রিফ্রেশ</button>
+          <button type="button" class="btn-outline-light" id="backToSiteBtn">ওয়েবসাইট দেখুন</button>
+          <button type="button" class="btn-danger-soft" id="adminLogoutBtn">লগআউট</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="container admin-body">
+      <!-- Live Queue & Auto-Call Quick Strip -->
+      <div class="admin-live-strip">
+        <div class="serial-stepper-box">
+          <span class="strip-label">এখন চলছে সিরিয়াল:</span>
+          <button type="button" class="step-btn" id="serialPrevBtn">−</button>
+          <strong class="step-num" id="adminCurrentSerialVal">#02</strong>
+          <button type="button" class="step-btn step-next" id="serialNextBtn">+ পরবর্তী রোগী</button>
+        </div>
+
+        <div class="strip-controls">
+          <select id="adminActiveChamber" aria-label="Active Chamber">
+            <option value="islam-dental">ইসলাম ডেন্টাল পয়েন্ট</option>
+            <option value="abedin-dental">আবেদীন ডেন্টাল কেয়ার</option>
+          </select>
+          <select id="adminQueueStatus" aria-label="Queue Status">
+            <option value="open">🟢 চেম্বার খোলা আছে</option>
+            <option value="break">🟡 সাময়িক বিরতি</option>
+            <option value="closed">🔴 আজ বন্ধ</option>
+          </select>
+          <label class="toggle-chip">
+            <input type="checkbox" id="quickAutoCallToggle" checked />
+            <span>অটো ভয়েস কল চালু</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Admin Navigation Tabs -->
+      <div class="admin-tabs" role="tablist">
+        <button type="button" class="admin-tab active" data-atab="appointments">অ্যাপয়েন্টমেন্ট ও রোগীর হিসাব</button>
+        <button type="button" class="admin-tab" data-atab="finance">ডেইলি / উইকলি / মান্থলি আয়-ব্যয়</button>
+        <button type="button" class="admin-tab" data-atab="ivr">অটো কল ও ১/২ চাপা (IVR) কন্ট্রোল</button>
+        <button type="button" class="admin-tab" data-atab="pricing">প্রাইসিং ও নোটিশ সেটিংস</button>
+      </div>
+
+      <!-- TAB 1: Appointments, Payments, Next Visit & Call Approval Status -->
+      <div class="admin-panel active" id="apanel-appointments">
+        <div class="panel-toolbar">
+          <div class="filter-pills" id="apptFilterPills">
+            <button type="button" class="pill active" data-afilter="today">আজকের রোগী</button>
+            <button type="button" class="pill" data-afilter="upcoming">আসন্ন অ্যাপয়েন্টমেন্ট</button>
+            <button type="button" class="pill" data-afilter="approved">✓ আসবো (১ চেপেছেন)</button>
+            <button type="button" class="pill" data-afilter="nextvisit">আবার কবে আসবে (Next Visit)</button>
+            <button type="button" class="pill" data-afilter="due">বকেয়া পেমেন্ট আছে</button>
+            <button type="button" class="pill" data-afilter="all">সব তালিকা</button>
+          </div>
+          <div class="toolbar-right">
+            <input type="search" id="adminSearchInput" placeholder="নাম বা মোবাইল নম্বর খুঁজুন..." />
+            <button type="button" class="btn-primary" id="newApptModalBtn">+ নতুন রোগী / অ্যাপয়েন্টমেন্ট</button>
+          </div>
+        </div>
+
+        <div id="adminAppointmentsList" class="admin-appt-list"></div>
+      </div>
+
+      <!-- TAB 2: Daily / Weekly / Monthly Financial Analytics & Income/Expense Ledger -->
+      <div class="admin-panel" id="apanel-finance">
+        <div class="panel-toolbar">
+          <div class="filter-pills" id="financePeriodPills">
+            <button type="button" class="pill" data-period="daily">আজকের হিসাব (Daily)</button>
+            <button type="button" class="pill" data-period="weekly">এই সপ্তাহ (Weekly)</button>
+            <button type="button" class="pill active" data-period="monthly">এই মাস (Monthly)</button>
+            <button type="button" class="pill" data-period="all">সর্বমোট (All)</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="financeKpiGrid"></div>
+
+        <div class="finance-two-col">
+          <div class="admin-card">
+            <h3>আয় বনাম খরচ গ্রাফ (কত আসলো • কত গেলো)</h3>
+            <div id="financeChartBox" class="chart-box"></div>
+          </div>
+
+          <div class="admin-card">
+            <h3>নতুন আয় বা খরচ লিখুন (ল্যাব বিল / মেটেরিয়াল / ভাড়া)</h3>
+            <form id="addTransactionForm" class="compact-form">
+              <div class="form-row-2">
+                <div class="field">
+                  <label>হিসাবের ধরন</label>
+                  <select id="txType" required>
+                    <option value="expense">খরচ — টাকা গেলো (Expense)</option>
+                    <option value="income">আয় — টাকা আসলো (Income)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>তারিখ</label>
+                  <input type="date" id="txDate" required />
+                </div>
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label>খাত / ক্যাটাগরি</label>
+                  <input type="text" id="txCategory" required list="txCategoriesList" placeholder="যেমন: ডেন্টাল ল্যাব বিল / মেটেরিয়াল" />
+                  <datalist id="txCategoriesList">
+                    <option value="ডেন্টাল ল্যাব বিল (ক্যাপ/ডেনচার)"></option>
+                    <option value="মেটেরিয়াল ও ওষুধ ক্রয়"></option>
+                    <option value="চেম্বার ভাড়া ও বিদ্যুৎ বিল"></option>
+                    <option value="সহকারী স্টাফ বেতন"></option>
+                    <option value="পেশেন্ট পেমেন্ট"></option>
+                  </datalist>
+                </div>
+                <div class="field">
+                  <label>টাকার পরিমাণ (৳)</label>
+                  <input type="number" id="txAmount" min="1" required placeholder="যেমন: 2500" />
+                </div>
+              </div>
+              <div class="field">
+                <label>বিবরণ / রোগীর নাম (ঐচ্ছিক)</label>
+                <input type="text" id="txNote" placeholder="সংক্ষিপ্ত নোট লিখুন..." />
+              </div>
+              <button type="submit" class="btn-primary btn-block">হিসাবের খাতায় যোগ করুন</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="admin-card mt-card">
+          <h3>সম্পূর্ণ আয় ও ব্যয়ের খাতা (Transactions Ledger)</h3>
+          <div id="transactionsTableWrap" class="table-scroll"></div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Automated Call & Keypress 1/2 IVR Control Center -->
+      <div class="admin-panel" id="apanel-ivr">
+        <div class="finance-two-col">
+          <div class="admin-card">
+            <h3>অটোমেটিক ভয়েস কল ও সময় নির্ধারণ</h3>
+            <p class="muted-sm">এটি অন থাকলে যেসব পেশেন্টের বুকিং আছে, তাদের অ্যাপয়েন্টমেন্টের নির্ধারিত সময়ের আগে স্বয়ংক্রিয়ভাবে কল যাবে এবং জিজ্ঞেস করবে তারা আজ আসবেন কি না (১ চাপলে ‘আসবো / Approved’, ২ চাপলে ‘রিশিডিউল’)।</p>
+
+            <form id="ivrSettingsForm" class="compact-form">
+              <div class="form-row-2">
+                <div class="field">
+                  <label>অটোমেটিক কল ফিচার</label>
+                  <select id="ivrEnabledSelect">
+                    <option value="true">🟢 চালু আছে (Auto-Call ON)</option>
+                    <option value="false">🔴 বন্ধ আছে (OFF)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>অ্যাপয়েন্টমেন্টের কতক্ষণ আগে কল যাবে?</label>
+                  <select id="ivrLeadMinutes">
+                    <option value="15">১৫ মিনিট আগে</option>
+                    <option value="30">৩০ মিনিট আগে</option>
+                    <option value="60">১ ঘণ্টা আগে</option>
+                    <option value="120">২ ঘণ্টা আগে (সুপারিশকৃত)</option>
+                    <option value="240">৪ ঘণ্টা আগে</option>
+                    <option value="360">৬ ঘণ্টা আগে (সকালে)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="field">
+                <label>কলে যা বলা হবে (বাংলা ভয়েস স্ক্রিপ্ট)</label>
+                <textarea id="ivrScriptTextarea" rows="4" required></textarea>
+              </div>
+
+              <div class="btn-row-wrap">
+                <button type="submit" class="btn-primary">কল সেটিংস সেভ করুন</button>
+                <button type="button" class="btn-bronze" id="batchCallTodayBtn">📞 আজকের সব পেন্ডিং রোগীকে এখনই কল দিন</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="admin-card">
+            <h3>রিয়েল মোবাইল নেটওয়ার্ক কল (Twilio Voice API) সংযোগ</h3>
+            <p class="muted-sm">ব্রাউজারে বিল্ট-ইন বাংলা কল ও কিপ্যাড সিমুলেটর সবসময় রেডি আছে। এর পাশাপাশি সরাসরি সিম/মোবাইল নেটওয়ার্কে কল পাঠাতে চাইলে নিচে Twilio তথ্য দিন:</p>
+            <form id="twilioConfigForm" class="compact-form">
+              <div class="field">
+                <label>Twilio Account SID</label>
+                <input type="text" id="twSid" placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" />
+              </div>
+              <div class="field">
+                <label>Twilio Auth Token</label>
+                <input type="password" id="twToken" placeholder="Auth Token দিন (আগের টোকেন থাকলে ফাঁকা রাখতে পারেন)" />
+              </div>
+              <div class="form-row-2">
+                <div class="field">
+                  <label>Twilio Phone Number</label>
+                  <input type="text" id="twFrom" placeholder="+1XXXXXXXXXX" />
+                </div>
+                <div class="field">
+                  <label>Public Webhook Base URL</label>
+                  <input type="url" id="twWebhook" placeholder="https://your-domain.com" />
+                </div>
+              </div>
+              <button type="submit" class="btn-outline">Twilio API সেভ করুন</button>
+              <span id="twilioSavedBadge" class="muted-sm"></span>
+            </form>
+          </div>
+        </div>
+
+        <div class="admin-card mt-card">
+          <h3>আজকের কল কিউ ও রোগীদের ১ / ২ চাপার লাইভ লগ</h3>
+          <div id="ivrCallQueueList" class="admin-appt-list"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: Editable Pricing & Doctor Notice -->
+      <div class="admin-panel" id="apanel-pricing">
+        <div class="finance-two-col">
+          <div class="admin-card">
+            <h3 id="serviceFormHeading">নতুন চিকিৎসা / প্রাইসিং যোগ বা এডিট করুন</h3>
+            <form id="adminServiceForm" class="compact-form">
+              <input type="hidden" id="svId" />
+              <div class="field">
+                <label>সেবার নাম (বাংলা)</label>
+                <input type="text" id="svTitleBn" required placeholder="যেমন: জিরকোনিয়া ক্রাউন" />
+              </div>
+              <div class="field">
+                <label>Service Name (English)</label>
+                <input type="text" id="svTitleEn" required placeholder="e.g. Zirconia Dental Crown" />
+              </div>
+              <div class="form-row-3">
+                <div class="field">
+                  <label>ক্যাটাগরি</label>
+                  <select id="svCategory">
+                    <option value="prosthodontics">প্রস্থডোনটিক্স (ক্যাপ/ব্রিজ)</option>
+                    <option value="endodontics">রুট ক্যানেল</option>
+                    <option value="general">চেকআপ ও স্কেলিং</option>
+                    <option value="cosmetic">ফিলিং ও হোয়াইটেনিং</option>
+                    <option value="surgery">সার্জারি ও দাঁত তোলা</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>সর্বনিম্ন ফি (৳)</label>
+                  <input type="number" id="svPriceMin" required placeholder="1500" />
+                </div>
+                <div class="field">
+                  <label>সর্বোচ্চ ফি (৳)</label>
+                  <input type="number" id="svPriceMax" placeholder="2500" />
+                </div>
+              </div>
+              <div class="field">
+                <label>সংক্ষিপ্ত বিবরণ (বাংলা)</label>
+                <textarea id="svDescBn" rows="2"></textarea>
+              </div>
+              <div class="btn-row-wrap">
+                <button type="submit" class="btn-primary">সেবা ও প্রাইস সেভ করুন</button>
+                <button type="button" class="btn-ghost" id="svResetBtn">নতুন ফর্ম</button>
+              </div>
+            </form>
+
+            <hr class="divider" />
+            <h3>হোমপেজের বিশেষ নোটিশ আপডেট</h3>
+            <form id="noticeUpdateForm" class="compact-form">
+              <div class="field">
+                <label>নোটিশ (বাংলা)</label>
+                <input type="text" id="adminNoticeBn" />
+              </div>
+              <div class="field">
+                <label>Notice (English)</label>
+                <input type="text" id="adminNoticeEn" />
+              </div>
+              <button type="submit" class="btn-outline">নোটিশ আপডেট করুন</button>
+            </form>
+          </div>
+
+          <div class="admin-card">
+            <h3>বর্তমান প্রাইসিং তালিকা</h3>
+            <div id="adminServicesList" class="admin-services-list"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MODALS (NO-PRINT) ==================== -->
+  <!-- 1. Admin Login Modal -->
+  <div class="modal-backdrop hidden no-print" id="adminLoginModal">
+    <div class="modal-box modal-sm">
+      <div class="modal-head">
+        <h3>ডক্টর অ্যাডমিন প্যানেল লগইন</h3>
+        <button type="button" class="modal-close" data-close="adminLoginModal">✕</button>
+      </div>
+      <p class="muted-sm">শুধুমাত্র ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)-এর জন্য সংরক্ষিত। লগইন করলেই ডক্টর অ্যাপ ডাউনলোড অপশন আনলক হবে।</p>
+      <form id="adminLoginForm" class="compact-form">
+        <div class="field">
+          <label for="adminPassInput">অ্যাডমিন পাসওয়ার্ড</label>
+          <input type="password" id="adminPassInput" required placeholder="পাসওয়ার্ড দিন..." autocomplete="current-password" />
+        </div>
+        <div id="adminLoginError" class="error-msg hidden"></div>
+        <button type="submit" class="btn-primary btn-block">লগইন করুন</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Visiting Card Preview Modal -->
+  <div class="modal-backdrop hidden no-print" id="visitingCardModal">
+    <div class="modal-box modal-sm">
+      <div class="modal-head">
+        <h3>ডাঃ মোঃ মফিজুল ইসলাম (রাসেল) — ভিজিটিং কার্ড</h3>
+        <button type="button" class="modal-close" data-close="visitingCardModal">✕</button>
+      </div>
+      <img src="/visiting-card.jpg" alt="Visiting Card" class="full-card-img" />
+    </div>
+  </div>
+
+  <!-- 3. Appointment + Payment + Next Visit Add/Edit Modal -->
+  <div class="modal-backdrop hidden no-print" id="apptEditModal">
+    <div class="modal-box modal-md">
+      <div class="modal-head">
+        <h3 id="apptModalTitle">রোগীর তথ্য, পেমেন্ট ও পরবর্তী ভিজিট</h3>
+        <button type="button" class="modal-close" data-close="apptEditModal">✕</button>
+      </div>
+      <form id="adminApptForm" class="compact-form">
+        <input type="hidden" id="edApptId" />
+        <div class="form-row-3">
+          <div class="field">
+            <label>রোগীর নাম *</label>
+            <input type="text" id="edName" required />
+          </div>
+          <div class="field">
+            <label>মোবাইল নম্বর *</label>
+            <input type="tel" id="edPhone" required />
+          </div>
+          <div class="field">
+            <label>বয়স</label>
+            <input type="number" id="edAge" />
+          </div>
+        </div>
+
+        <div class="form-row-3">
+          <div class="field">
+            <label>চেম্বার</label>
+            <select id="edChamber">
+              <option value="islam-dental">ইসলাম ডেন্টাল পয়েন্ট</option>
+              <option value="abedin-dental">আবেদীন ডেন্টাল কেয়ার</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>অ্যাপয়েন্টমেন্ট তারিখ</label>
+            <input type="date" id="edDate" required />
+          </div>
+          <div class="field">
+            <label>সময়</label>
+            <select id="edTime"></select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div class="field">
+            <label>চিকিৎসার নাম</label>
+            <input type="text" id="edService" required list="edServicesDatalist" />
+            <datalist id="edServicesDatalist"></datalist>
+          </div>
+          <div class="field">
+            <label>বুকিং স্ট্যাটাস</label>
+            <select id="edStatus">
+              <option value="pending">পেন্ডিং (অপেক্ষমাণ)</option>
+              <option value="confirmed">✓ আসবো — Approved / Confirmed</option>
+              <option value="reschedule_requested">রিশিডিউল প্রয়োজন (২ চেপেছেন)</option>
+              <option value="completed">চিকিৎসা সম্পন্ন (Completed)</option>
+              <option value="cancelled">বাতিল (Cancelled)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="payment-highlight-box">
+          <h4>পেমেন্ট ও পরবর্তী ভিজিট হিসাব (জমা বাড়লে অটোমেটিক আজকের আয়ে যুক্ত হবে)</h4>
+          <div class="form-row-3">
+            <div class="field">
+              <label>মোট বিল — কত টাকা দিবে (৳)</label>
+              <input type="number" id="edTotalFee" min="0" value="0" />
+            </div>
+            <div class="field">
+              <label>এখন পর্যন্ত জমা দিলো (৳)</label>
+              <input type="number" id="edPaidAmount" min="0" value="0" />
+            </div>
+            <div class="field">
+              <label>বাকি / বকেয়া (৳)</label>
+              <input type="text" id="edDueDisplay" readonly class="readonly-due" value="৳0" />
+            </div>
+          </div>
+
+          <div class="form-row-2">
+            <div class="field">
+              <label>আবার কবে আসবে (Next Visit Date)</label>
+              <input type="date" id="edNextDate" />
+            </div>
+            <div class="field">
+              <label>পরবর্তী ভিজিটে করণীয় (যেমন: ক্যাপ ডেলিভারি)</label>
+              <input type="text" id="edNextNote" placeholder="পরের ডেটের কাজের নোট..." />
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>ডাক্তারের ক্লিনিক্যাল নোট / সমস্যার বিবরণ</label>
+          <textarea id="edNotes" rows="2"></textarea>
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn-danger-soft" id="edDeleteBtn">রোগী মুছুন</button>
+          <button type="submit" class="btn-primary">সব তথ্য সেভ করুন</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Interactive 32-Teeth Dental Chart + Digital Prescription & Money Receipt Modal -->
+  <div class="modal-backdrop hidden no-print" id="clinicalModal">
+    <div class="modal-box modal-lg">
+      <div class="modal-head">
+        <div>
+          <h3 id="clinPatientHeader">৩২-দাঁতের চার্ট, প্রেসক্রিপশন ও মানি রিসিট</h3>
+          <small class="muted-sm">দাঁতের ওপর ক্লিক করে অবস্থা মার্ক করুন এবং এক ক্লিকে প্রেসক্রিপশন/রিসিট প্রিন্ট বা PDF করুন</small>
+        </div>
+        <button type="button" class="modal-close" data-close="clinicalModal">✕</button>
+      </div>
+
+      <div class="tooth-legend-bar" id="toothBrushSelector"></div>
+
+      <div class="dental-arch-box">
+        <div class="arch-label">উপরের পাটি (Upper Jaw • 18–11 | 21–28)</div>
+        <div class="teeth-row" id="upperTeethRow"></div>
+        <div class="teeth-row lower-row" id="lowerTeethRow"></div>
+        <div class="arch-label">নিচের পাটি (Lower Jaw • 48–41 | 31–38)</div>
+      </div>
+
+      <form id="prescriptionForm" class="compact-form">
+        <div class="form-row-2">
+          <div class="field">
+            <label>রোগীর সমস্যা (Chief Complaints - C/C)</label>
+            <input type="text" id="rxComplaints" placeholder="যেমন: নিচের মাড়ির দাঁতে তীব্র ব্যথা..." />
+          </div>
+          <div class="field">
+            <label>রোগ নির্ণয় (Diagnosis / Findings)</label>
+            <input type="text" id="rxDiagnosis" placeholder="যেমন: Irreversible Pulpitis on #46" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>ওষুধের তালিকা (Rx — প্রতি লাইনে একটি ওষুধ: নাম | মাত্রা | কতদিন)</label>
+          <textarea id="rxMedicinesText" rows="4" placeholder="Tab. Napa Extend 665mg | ১+০+১ (ভরা পেটে) | ৫ দিন&#10;Cap. Sergel 20mg | ১+০+১ (খাওয়ার আগে) | ৭ দিন&#10;Mouthwash Oroclean | কুসুম গরম পানিতে কুলি | ৭ দিন"></textarea>
+        </div>
+
+        <div class="field">
+          <label>বিশেষ পরামর্শ (Advice)</label>
+          <input type="text" id="rxAdvice" placeholder="যেমন: শক্ত খাবার ওই পাশে খাবেন না, ২ বেলা নরম ব্রাশ ব্যবহার করবেন।" />
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" class="btn-outline" id="rxWhatsappShareBtn">💬 WhatsApp-এ প্রেসক্রিপশন ও হিসাব পাঠান</button>
+          <div class="btn-row-wrap">
+            <button type="submit" class="btn-primary">চার্ট ও প্রেসক্রিপশন সেভ করুন</button>
+            <button type="button" class="btn-bronze" id="printRxBtn">🖨 প্রিন্ট / PDF ডাউনলোড</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. Interactive Live Bangla Phone Call & Keypress (1 / 2) Simulator Modal -->
+  <div class="modal-backdrop hidden no-print" id="ivrSimulatorModal">
+    <div class="phone-device">
+      <div class="phone-notch"></div>
+      <div class="phone-status-bar">
+        <span>BD Telecom 4G</span>
+        <span id="simCallTimer">ইনকামিং কল...</span>
+      </div>
+
+      <div class="phone-caller-info">
+        <div class="caller-avatar">🦷</div>
+        <h4>ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)</h4>
+        <p id="simPatientTarget">পেশেন্ট: —</p>
+        <span class="sim-state-pill" id="simCallBadge">অটোমেটিক অ্যাপয়েন্টমেন্ট রিমাইন্ডার কল</span>
+      </div>
+
+      <div class="phone-voice-wave" id="simVoiceWave">
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
+
+      <div class="phone-transcript" id="simTranscriptBox">
+        কল রিসিভ করলে বাংলায় অ্যাপয়েন্টমেন্ট কনফার্মেশন ভয়েস শুরু হবে...
+      </div>
+
+      <!-- Ringing Answer / Hangup Stage -->
+      <div class="phone-ring-actions" id="simRingStage">
+        <button type="button" class="call-circle call-decline" id="simDeclineBtn" title="কেটে দিন">✕</button>
+        <button type="button" class="call-circle call-answer" id="simAnswerBtn" title="রিসিভ করুন">📞 রিসিভ করুন</button>
+      </div>
+
+      <!-- Active Call DTMF Keypad Stage -->
+      <div class="phone-keypad-stage hidden" id="simKeypadStage">
+        <div class="ivr-instruction-banner">
+          <span><b>১ চাপুন</b> = হ্যাঁ, আজ আসবো (Approve)</span>
+          <span><b>২ চাপুন</b> = না / তারিখ পরিবর্তন</span>
+        </div>
+        <div class="dtmf-grid">
+          <button type="button" class="dtmf-key key-highlight-1" data-digit="1"><strong>1</strong><small>আসবো ✓</small></button>
+          <button type="button" class="dtmf-key key-highlight-2" data-digit="2"><strong>2</strong><small>আসবো না</small></button>
+          <button type="button" class="dtmf-key" data-digit="3"><strong>3</strong><small>DEF</small></button>
+          <button type="button" class="dtmf-key" data-digit="4"><strong>4</strong><small>GHI</small></button>
+          <button type="button" class="dtmf-key" data-digit="5"><strong>5</strong><small>JKL</small></button>
+          <button type="button" class="dtmf-key" data-digit="6"><strong>6</strong><small>MNO</small></button>
+          <button type="button" class="dtmf-key" data-digit="7"><strong>7</strong><small>PQRS</small></button>
+          <button type="button" class="dtmf-key" data-digit="8"><strong>8</strong><small>TUV</small></button>
+          <button type="button" class="dtmf-key" data-digit="9"><strong>9</strong><small>WXYZ</small></button>
+          <button type="button" class="dtmf-key" data-digit="*"><strong>*</strong></button>
+          <button type="button" class="dtmf-key" data-digit="0"><strong>0</strong><small>পুনরায় শুনুন</small></button>
+          <button type="button" class="dtmf-key" data-digit="#"><strong>#</strong></button>
+        </div>
+        <button type="button" class="btn-hangup" id="simHangupBtn">কল সমাপ্ত করুন</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toastBox" class="toast hidden no-print"></div>
+
+  <!-- ALWAYS-VISIBLE FLOATING WHATSAPP BUTTON (+880 1784-676307) -->
+  <a
+    href="https://wa.me/8801784676307?text=%E0%A6%86%E0%A6%B8%E0%A6%B8%E0%A6%BE%E0%A6%B2%E0%A6%BE%E0%A6%AE%E0%A7%81%20%E0%A6%86%E0%A6%B2%E0%A6%BE%E0%A6%87%E0%A6%95%E0%A7%81%E0%A6%AE%2C%20%E0%A6%A1%E0%A6%BE%E0%A6%83%20%E0%A6%AE%E0%A7%8B%E0%A6%83%20%E0%A6%AE%E0%A6%AB%E0%A6%BF%E0%A6%9C%E0%A7%81%E0%A6%B2%20%E0%A6%87%E0%A6%B8%E0%A6%B2%E0%A6%BE%E0%A6%AE%20(%E0%A6%B0%E0%A6%BE%E0%A6%B8%E0%A7%87%E0%A6%B2)%20%E0%A6%B8%E0%A7%8D%E0%A6%AF%E0%A6%BE%E0%A6%B0%E0%A7%87%E0%A6%B0%20%E0%A6%85%E0%A7%8D%E0%A6%AF%E0%A6%BE%E0%A6%AA%E0%A6%AF%E0%A6%BC%E0%A7%87%E0%A6%A8%E0%A7%8D%E0%A6%9F%E0%A6%AE%E0%A7%87%E0%A6%A8%E0%A7%8D%E0%A6%9F%20%E0%A6%B8%E0%A6%AE%E0%A7%8D%E0%A6%AA%E0%A6%B0%E0%A7%8D%E0%A6%95%E0%A7%87%20%E0%A6%9C%E0%A6%BE%E0%A6%A8%E0%A6%A4%E0%A7%87%20%E0%A6%9A%E0%A6%BE%E0%A6%87%E0%A6%A4%E0%A6%BE%E0%A6%AE%E0%A5%A4"
+    target="_blank"
+    rel="noopener noreferrer"
+    class="whatsapp-float no-print"
+    aria-label="Chat on WhatsApp +880 1784-676307"
+  >
+    <span class="wa-pulse"></span>
+    <svg viewBox="0 0 32 32" width="26" height="26" fill="currentColor" aria-hidden="true">
+      <path d="M16.02 4.4c-6.38 0-11.57 5.18-11.57 11.56 0 2.04.53 4.03 1.54 5.78L4.35 27.6l6.02-1.58a11.53 11.53 0 0 0 5.65 1.47h.01c6.37 0 11.56-5.18 11.56-11.56 0-3.09-1.2-5.99-3.38-8.18A11.5 11.5 0 0 0 16.02 4.4zm0 21.14h-.01a9.58 9.58 0 0 1-4.88-1.34l-.35-.21-3.62.95.97-3.53-.23-.36a9.55 9.55 0 0 1-1.47-5.1c0-5.29 4.3-9.59 9.6-9.59 2.56 0 4.97 1 6.78 2.81a9.53 9.53 0 0 1 2.81 6.78c0 5.3-4.3 9.59-9.6 9.59zm5.26-7.18c-.29-.14-1.7-.84-1.97-.93-.26-.1-.45-.14-.65.14-.19.29-.74.93-.91 1.12-.17.19-.34.22-.63.07-.29-.14-1.22-.45-2.32-1.43-.86-.77-1.44-1.72-1.61-2.01-.17-.29-.02-.44.13-.59.13-.13.29-.34.43-.51.14-.17.19-.29.29-.48.1-.19.05-.36-.02-.51-.07-.14-.65-1.56-.89-2.14-.23-.56-.47-.48-.65-.49h-.55c-.19 0-.5.07-.77.36-.26.29-1 1-1 2.43s1.03 2.82 1.17 3.01c.14.19 2.02 3.09 4.9 4.33.68.3 1.22.47 1.64.6.69.22 1.31.19 1.81.12.55-.08 1.7-.7 1.94-1.37.24-.67.24-1.25.17-1.37-.07-.12-.26-.19-.55-.34z"/>
+    </svg>
+    <span class="wa-label">WhatsApp • ০১৭৮৪-৬৭৬৩০৭</span>
+  </a>
+
+  <!-- PRINTABLE A4 DIGITAL PRESCRIPTION & MONEY RECEIPT PAD -->
+  <section id="printPad" class="print-only"></section>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

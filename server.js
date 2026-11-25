@@ -1,0 +1,214 @@
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PORT = Number(process.env.PORT || 3000);
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://aeunnbulojgzrukcwrli.supabase.co';
+const SUPABASE_KEY =
+  process.env.SUPABASE_ANON_KEY ||
+  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFldW5uYnVsb2pnenJ1a2N3cmxpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2MTE5MDEsImV4cCI6MjExMTE4NzkwMX0.Z30DQ6FwbsR843qLp3SqNfVJ68rcMbF4NFvxfU9lgro';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon'
+};
+
+async function sbRpc(fn, body = {}) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_KEY,
+      Authorization: `Bearer ${SUPABASE_KEY}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(body)
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(text || `Supabase RPC ${fn} failed`);
+  return text ? JSON.parse(text) : null;
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = '';
+    req.on('data', (chunk) => {
+      data += chunk;
+      if (data.length > 1e6) req.destroy();
+    });
+    req.on('end', () => resolve(data));
+    req.on('error', reject);
+  });
+}
+
+function xmlEscape(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function normalizeBdPhone(phone = '') {
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.startsWith('880') && digits.length >= 13) return `+${digits}`;
+  if (digits.startsWith('01') && digits.length === 11) return `+88${digits}`;
+  return phone.startsWith('+') ? phone : `+${digits}`;
+}
+
+function sendJson(res, code, payload) {
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(payload));
+}
+
+function sendXml(res, twiml) {
+  res.writeHead(200, { 'Content-Type': 'text/xml; charset=utf-8' });
+  res.end(`<?xml version="1.0" encoding="UTF-8"?>\n${twiml}`);
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+
+    // 1. Outbound Real Twilio IVR Call Trigger (called by Admin Panel)
+    if (url.pathname === '/api/ivr/call' && req.method === 'POST') {
+      const payload = JSON.parse((await readBody(req)) || '{}');
+      const { adminPass, appointmentId, patientPhone, patientName, appointmentTime } = payload;
+      const cfg = await sbRpc('admin_get_twilio', { p_pass: adminPass || '' });
+
+      if (!cfg || !cfg.sid || !cfg.token || !cfg.from) {
+        return sendJson(res, 400, {
+          ok: false,
+          mode: 'simulator_fallback',
+          error: 'Twilio API সংযুক্ত নেই। অ্যাডমিন সেটিংসে Twilio SID/Token দিন অথবা লাইভ সিমুলেটর ব্যবহার করুন।'
+        });
+      }
+
+      const baseUrl = (cfg.webhook_base || `${url.protocol}//${url.host}`).replace(/\/$/, '');
+      const twimlUrl = `${baseUrl}/api/ivr/twiml?id=${encodeURIComponent(appointmentId)}&name=${encodeURIComponent(patientName || '')}&time=${encodeURIComponent(appointmentTime || '')}`;
+
+      await sbRpc('record_ivr_response', {
+        p_appointment_id: appointmentId,
+        p_digit: 'calling',
+        p_note: 'Twilio ভয়েস কল পাঠানো হয়েছে...'
+      });
+
+      const form = new URLSearchParams({
+        To: normalizeBdPhone(patientPhone),
+        From: cfg.from,
+        Url: twimlUrl,
+        Method: 'POST'
+      });
+
+      const twRes = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(cfg.sid)}/Calls.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Basic ' + Buffer.from(`${cfg.sid}:${cfg.token}`).toString('base64'),
+            'Content-Type': 'application/x-www-form-urlencoded'
+          },
+          body: form.toString()
+        }
+      );
+      const twJson = await twRes.json();
+      if (!twRes.ok) {
+        return sendJson(res, 400, { ok: false, error: twJson.message || 'Twilio call failed' });
+      }
+      return sendJson(res, 200, { ok: true, callSid: twJson.sid });
+    }
+
+    // 2. Twilio TwiML Bangla Voice Prompt + Keypress Gather (1 or 2)
+    if (url.pathname === '/api/ivr/twiml') {
+      const id = url.searchParams.get('id') || '';
+      const name = url.searchParams.get('name') || '';
+      const time = url.searchParams.get('time') || '';
+      const stateRes = await fetch(`${SUPABASE_URL}/rest/v1/clinic_state?id=eq.1&select=ivr_script_bn`, {
+        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+      });
+      const stateRows = await stateRes.json().catch(() => []);
+      const baseScript =
+        (stateRows[0] && stateRows[0].ivr_script_bn) ||
+        'আসসালামু আলাইকুম। ডাঃ মোঃ মফিজুল ইসলাম রাসেলের ডেন্টাল চেম্বার থেকে বলছি। আজ আপনার একটি অ্যাপয়েন্টমেন্ট রয়েছে। আপনি যদি আজ নির্দিষ্ট সময়ে আসতে পারেন তবে ১ চাপুন। আর না আসতে পারলে ২ চাপুন।';
+      const personalized = name
+        ? `${name}, ${baseScript} আপনার সময় ${time || 'আজ বিকাল'}।`
+        : baseScript;
+      const gatherUrl = `/api/ivr/gather?id=${encodeURIComponent(id)}`;
+
+      return sendXml(
+        res,
+        `<Response>
+  <Gather input="dtmf" numDigits="1" timeout="8" action="${xmlEscape(gatherUrl)}" method="POST">
+    <Say language="bn-IN">${xmlEscape(personalized)}</Say>
+  </Gather>
+  <Say language="bn-IN">কোনো উত্তর পাওয়া যায়নি। ধন্যবাদ।</Say>
+</Response>`
+      );
+    }
+
+    // 3. Twilio Gather Webhook: Patient Pressed 1 or 2 on Phone Keypad
+    if (url.pathname === '/api/ivr/gather' && req.method === 'POST') {
+      const id = url.searchParams.get('id') || '';
+      const raw = await readBody(req);
+      const params = new URLSearchParams(raw);
+      const digit = params.get('Digits') || '';
+
+      if (id && (digit === '1' || digit === '2')) {
+        await sbRpc('record_ivr_response', { p_appointment_id: id, p_digit: digit });
+      }
+
+      const replySpeech =
+        digit === '1'
+          ? 'ধন্যবাদ। আপনার অ্যাপয়েন্টমেন্ট নিশ্চিত ও অ্যাপ্রুভ করা হয়েছে। চেম্বারে আপনার জন্য অপেক্ষা করা হবে।'
+          : digit === '2'
+            ? 'ধন্যবাদ। আপনার রিশিডিউল অনুরোধ ড্যাশবোর্ডে নোট করা হয়েছে।'
+            : 'সঠিক নম্বর চাপা হয়নি। ধন্যবাদ।';
+
+      return sendXml(res, `<Response><Say language="bn-IN">${xmlEscape(replySpeech)}</Say></Response>`);
+    }
+
+    // 4. Static Asset Server
+    let reqPath = url.pathname === '/' ? '/index.html' : url.pathname;
+    const safePath = path.normalize(reqPath).replace(/^(\.\.[/\\])+/, '');
+    const filePath = path.join(PUBLIC_DIR, safePath);
+
+    if (!filePath.startsWith(PUBLIC_DIR)) {
+      res.writeHead(403);
+      return res.end('Forbidden');
+    }
+
+    fs.readFile(filePath, (err, content) => {
+      if (err) {
+        fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (err2, fallback) => {
+          if (err2) {
+            res.writeHead(404);
+            return res.end('Not found');
+          }
+          res.writeHead(200, { 'Content-Type': MIME['.html'] });
+          res.end(fallback);
+        });
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, {
+        'Content-Type': MIME[ext] || 'application/octet-stream',
+        'Cache-Control': ext === '.png' || ext === '.jpg' ? 'public, max-age=86400' : 'no-cache'
+      });
+      res.end(content);
+    });
+  } catch (err) {
+    sendJson(res, 500, { ok: false, error: err.message });
+  }
+});
+
+server.listen(PORT, () => {
+  console.log(`Islam Dental Point server running at http://localhost:${PORT}`);
+});
