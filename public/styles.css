@@ -2182,36 +2182,78 @@ button, input, select, textarea {
 
 @media (max-width: 640px) {
   .container {
-    width: calc(100% - 1.3rem);
+    width: calc(100% - 1.25rem);
   }
   .top-ribbon {
-    font-size: 0.74rem;
+    font-size: 0.7rem;
+    line-height: 1.2;
   }
   .ribbon-inner {
     flex-wrap: nowrap;
-    padding: 0.34rem 0;
+    padding: 0.28rem 0;
+    gap: 0.4rem;
+  }
+  .ribbon-live {
+    min-width: 0;
+    gap: 0.4rem;
+  }
+  #ribbonStatusText {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pulse-dot {
+    width: 6px;
+    height: 6px;
+    flex-shrink: 0;
   }
   .ribbon-right {
     display: none;
   }
   .header-inner {
-    padding: 0.52rem 0;
+    padding: 0.44rem 0;
     gap: 0.45rem;
   }
+  .brand {
+    gap: 0.45rem;
+    min-width: 0;
+  }
   .brand-mark {
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+  .brand-mark svg {
+    width: 18px;
+    height: 18px;
+  }
+  .brand-copy {
+    min-width: 0;
   }
   .brand-copy strong {
-    font-size: 0.86rem;
+    font-size: 0.8rem;
+    line-height: 1.18;
   }
   .brand-copy small {
     display: none;
   }
+  .header-actions {
+    gap: 0.35rem;
+    flex-shrink: 0;
+  }
+  .lang-switch {
+    padding: 2px;
+  }
+  .lang-opt {
+    padding: 0.16rem 0.44rem;
+    font-size: 0.7rem;
+  }
   .btn-ghost {
-    padding: 0.36rem 0.65rem;
-    font-size: 0.78rem;
+    padding: 0.3rem 0.62rem;
+    font-size: 0.72rem;
+    line-height: 1.15;
     white-space: nowrap;
+    flex-shrink: 0;
   }
   .hero-section {
     padding: 0.7rem 0 2.4rem;
