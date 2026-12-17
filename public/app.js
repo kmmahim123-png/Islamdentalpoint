@@ -238,73 +238,16 @@ async function fetchSmsBalance() {
   }
 }
 
-/* ==================== BEFORE / AFTER SMILE ARTWORK ==================== */
-function buildSmileSvg(mode, isAfter) {
-  const bg = isAfter ? '#004B99' : '#1E2433';
-  const lipOuter = '#C46872';
-  const gum = isAfter ? '#E98F96' : '#C96D70';
-  const toothFill = isAfter ? '#FFFFFF' : mode === 'whitening' ? '#E4CE9B' : '#EFE7D2';
-  const calculus = !isAfter && mode === 'whitening';
-  const brokenCrown = !isAfter && mode === 'crown';
-
-  return `<svg viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
-    <defs>
-      <radialGradient id="glow_${mode}_${isAfter}" cx="50%" cy="50%" r="60%">
-        <stop offset="0%" stop-color="${isAfter ? '#0077E6' : '#31384A'}"/>
-        <stop offset="100%" stop-color="${bg}"/>
-      </radialGradient>
-      <linearGradient id="enamel_${isAfter}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${toothFill}"/>
-        <stop offset="100%" stop-color="${isAfter ? '#E6F2FF' : '#D2BE8E'}"/>
-      </linearGradient>
-    </defs>
-    <rect width="640" height="360" fill="url(#glow_${mode}_${isAfter})"/>
-    <path d="M90 178 Q320 68 550 178 Q320 305 90 178 Z" fill="#361319" stroke="${lipOuter}" stroke-width="16" stroke-linejoin="round"/>
-    <path d="M118 172 Q320 96 522 172 Q320 155 118 172 Z" fill="${gum}"/>
-    <g stroke="${isAfter ? '#CFE2F5' : '#A99260'}" stroke-width="1.6">
-      <rect x="148" y="148" width="36" height="52" rx="12" fill="url(#enamel_${isAfter})"/>
-      <rect x="186" y="140" width="40" height="62" rx="13" fill="url(#enamel_${isAfter})"/>
-      <rect x="228" y="134" width="44" height="72" rx="14" fill="url(#enamel_${isAfter})"/>
-      ${
-        brokenCrown
-          ? `<path d="M275 132 L318 132 L318 192 L296 180 L275 202 Z" fill="#C9B382" stroke="#7C6538" stroke-width="2"/>`
-          : `<rect x="274" y="130" width="45" height="80" rx="14" fill="url(#enamel_${isAfter})"/>`
-      }
-      ${
-        brokenCrown
-          ? `<rect x="325" y="132" width="42" height="74" rx="13" fill="#DFCFA6"/>`
-          : `<rect x="321" y="130" width="45" height="80" rx="14" fill="url(#enamel_${isAfter})"/>`
-      }
-      <rect x="368" y="134" width="44" height="72" rx="14" fill="url(#enamel_${isAfter})"/>
-      <rect x="414" y="140" width="40" height="62" rx="13" fill="url(#enamel_${isAfter})"/>
-      <rect x="456" y="148" width="36" height="52" rx="12" fill="url(#enamel_${isAfter})"/>
-    </g>
-    ${
-      calculus
-        ? `<path d="M185 143 Q206 152 227 142 M229 138 Q250 148 271 136 M275 135 Q296 146 318 135 M322 135 Q344 146 365 135 M369 138 Q390 148 411 138" stroke="#9C7A3C" stroke-width="5" fill="none" stroke-linecap="round"/>`
-        : ''
-    }
-    ${
-      isAfter
-        ? `<circle cx="305" cy="154" r="3.5" fill="#fff" opacity="0.95"/><path d="M297 145 L313 145 M305 137 L305 153" stroke="#fff" stroke-width="2" opacity="0.9"/>`
-        : ''
-    }
-    <g opacity="0.9" fill="${isAfter ? '#F5FAFF' : '#D9C799'}">
-      <rect x="206" y="212" width="34" height="34" rx="9"/>
-      <rect x="242" y="215" width="36" height="36" rx="9"/>
-      <rect x="280" y="216" width="38" height="36" rx="9"/>
-      <rect x="320" y="216" width="38" height="36" rx="9"/>
-      <rect x="360" y="215" width="36" height="36" rx="9"/>
-      <rect x="398" y="212" width="34" height="34" rx="9"/>
-    </g>
-    <path d="M90 178 Q320 68 550 178 Q320 305 90 178 Z" fill="none" stroke="${lipOuter}" stroke-width="14"/>
-  </svg>`;
-}
-
+/* ==================== REAL CLINICAL BEFORE / AFTER SMILE PHOTOS ==================== */
 function renderBeforeAfter() {
   const mode = state.selectedCase;
-  $('baAfterGraphic').innerHTML = buildSmileSvg(mode, true);
-  $('baBeforeGraphic').innerHTML = buildSmileSvg(mode, false);
+  const afterSrc = mode === 'crown' ? '/ba-crown-after.jpg' : '/ba-whitening-after.jpg';
+  const beforeSrc = mode === 'crown' ? '/ba-crown-before.jpg' : '/ba-whitening-before.jpg';
+  const altLabel = mode === 'crown' ? 'Zirconia Ceramic Crown' : 'Ultrasonic Scaling and Whitening';
+
+  $('baAfterGraphic').innerHTML = `<img src="${afterSrc}" alt="After ${altLabel}" loading="lazy" draggable="false" />`;
+  $('baBeforeGraphic').innerHTML = `<img src="${beforeSrc}" alt="Before ${altLabel}" loading="lazy" draggable="false" />`;
+
   const desc = $('baCaseDesc');
   if (mode === 'crown') {
     desc.innerHTML = `
