@@ -71,6 +71,49 @@ export const TOOTH_STATES = {
   missing: { bn: 'দাঁত নেই', color: '#E5E7EB', stroke: '#6B7280' }
 };
 
+export const PATIENT_REVIEWS = [
+  {
+    name: 'মোঃ রফিকুল আলম',
+    role: 'জিরকোনিয়া ক্রাউন পেশেন্ট • দনিয়া',
+    avatar: 'র',
+    color: 'linear-gradient(135deg,#0091F2,#0055CC)',
+    tag: 'Zirconia Crown',
+    quote: 'ডাঃ রাসেল স্যারের হাতে জিরকোনিয়া ক্যাপ বসিয়েছি। আসল দাঁতের সাথে কোনো পার্থক্যই বোঝা যায় না, একদম ব্যথামুক্ত অভিজ্ঞতা!'
+  },
+  {
+    name: 'সাদিয়া সুলতানা',
+    role: 'রুট ক্যানেল পেশেন্ট • যাত্রাবাড়ী',
+    avatar: 'সা',
+    color: 'linear-gradient(135deg,#10B981,#047857)',
+    tag: 'Painless RCT',
+    quote: 'রুট ক্যানেল নিয়ে খুব ভয়ে ছিলাম, কিন্তু স্যার এত যত্ন নিয়ে আধুনিক মেশিনে চিকিৎসা করেছেন যে একটুও ব্যথা পাইনি।'
+  },
+  {
+    name: 'মাহমুদুল হাসান',
+    role: 'স্মাইল ডিজাইন • শনির আখড়া',
+    avatar: 'মা',
+    color: 'linear-gradient(135deg,#6366F1,#4338CA)',
+    tag: 'Smile Makeover',
+    quote: 'অনলাইনে ফাঁকা সময় দেখে সিরিয়াল নিয়েছিলাম, সাথে সাথে কনফার্মেশন ও সিরিয়াল আপডেট পেয়েছি। চেম্বারের পরিবেশ অসাধারণ পরিচ্ছন্ন।'
+  },
+  {
+    name: 'ফারজানা ইয়াসমিন',
+    role: 'স্কেলিং ও ফিলিং • ধোলাইপাড়',
+    avatar: 'ফা',
+    color: 'linear-gradient(135deg,#EC4899,#BE185D)',
+    tag: 'Laser Filling',
+    quote: 'সামনের ভাঙা দাঁতে লেজার ফিলিং করানোর পর হাসিই বদলে গেছে। দনিয়া এলাকায় বিএসএমএমইউ মানের সেরা ডেন্টাল চেম্বার।'
+  },
+  {
+    name: 'আব্দুল করিম মুন্সী',
+    role: 'ফিক্সড ব্রিজ ও ডেনচার • কদমতলী',
+    avatar: 'আ',
+    color: 'linear-gradient(135deg,#F59E0B,#B45309)',
+    tag: 'Prosthodontics',
+    quote: 'প্রস্থডোনটিক্স বিশেষজ্ঞ হওয়ায় নতুন দাঁত বসানোর মাপ ও ফিটিং এত নিখুঁত হয়েছে যে এখন স্বাভাবিকভাবে সব খাবার খেতে পারছি।'
+  }
+];
+
 export const MONTHS_BN = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
 
 export const I18N = {
@@ -89,6 +132,7 @@ export const I18N = {
     heroCheckServices: 'চিকিৎসাসমূহ দেখুন',
     heroBookBtn: 'অ্যাপয়েন্টমেন্ট বুক করুন',
     happySmiles: '১০,০০০+ সুস্থ হাসি',
+    happySmilesUnit: 'সুস্থ হাসি',
     ratingText: '৪.৯/৫ রেটিং',
     floatModern: 'মডার্ন ডেন্টিস্ট্রি',
     floatSms: 'ইনস্ট্যান্ট SMS কনফার্ম',
@@ -141,6 +185,7 @@ export const I18N = {
     heroCheckServices: 'Check Services',
     heroBookBtn: 'Book Appointments',
     happySmiles: '10,000+ Happy Smiles',
+    happySmilesUnit: 'Happy Smiles',
     ratingText: '4.9/5 Stars',
     floatModern: 'Modern Dentistry',
     floatSms: 'Instant SMS Confirm',

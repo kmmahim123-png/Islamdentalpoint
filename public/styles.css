@@ -87,35 +87,146 @@ button, input, select, textarea {
   background: radial-gradient(circle, #DCEBFF 0%, rgba(220, 235, 255, 0) 70%);
 }
 
-/* ==================== FRAMER SPRING ANIMATIONS ==================== */
+/* ==================== FRAMER MOTION CHOREOGRAPHY & PRELOADER ==================== */
+.d1-preloader {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: radial-gradient(circle at 50% 35%, #EBF7FF 0%, #FFFFFF 70%);
+  display: grid;
+  place-items: center;
+  transition: opacity 0.55s var(--spring), transform 0.6s var(--spring), visibility 0.6s;
+}
+.d1-preloader.is-done {
+  opacity: 0;
+  transform: scale(1.04);
+  visibility: hidden;
+  pointer-events: none;
+}
+.preloader-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.8rem;
+  text-align: center;
+}
+.preloader-tooth {
+  width: 58px;
+  height: 58px;
+  filter: drop-shadow(0 10px 22px rgba(0, 145, 242, 0.28));
+}
+.preloader-tooth path {
+  stroke-dasharray: 160;
+  stroke-dashoffset: 160;
+  animation: avDraw 0.95s var(--spring) forwards;
+}
+@keyframes avDraw {
+  to { stroke-dashoffset: 0; }
+}
+.preloader-brand {
+  opacity: 0;
+  transform: translateY(12px);
+  animation: avRise 0.6s var(--spring) 0.22s forwards;
+}
+.preloader-brand strong {
+  display: block;
+  font-size: 1.15rem;
+  color: var(--ink-black);
+  letter-spacing: -0.02em;
+}
+.preloader-brand span {
+  font-size: 0.82rem;
+  color: var(--blue-deep);
+  font-weight: 600;
+}
+@keyframes avRise {
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Word-by-Word Framer Blur + Slide + Scale Stagger */
+.w-blur {
+  display: inline-block;
+  opacity: 0;
+  filter: blur(11px);
+  transform: translate3d(0, 22px, 0) scale(0.93);
+  transition:
+    opacity 0.68s var(--spring),
+    filter 0.68s var(--spring),
+    transform 0.72s var(--spring);
+  transition-delay: var(--wd, 0ms);
+  will-change: transform, opacity, filter;
+}
+.words-ready .w-blur {
+  opacity: 1;
+  filter: blur(0px);
+  transform: translate3d(0, 0, 0) scale(1);
+}
+.w-blur-accent {
+  background: linear-gradient(100deg, #0066DF 0%, #0091F2 60%, #24A8FF 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Framer Spring Section & Card Scale-Pop Reveals */
 .reveal-spring {
   opacity: 0;
-  transform: translateY(28px) scale(0.975);
-  transition: opacity 0.8s var(--spring), transform 0.85s var(--spring);
+  transform: translate3d(0, 44px, 0) scale(0.94);
+  transition: opacity 0.85s var(--spring), transform 0.9s var(--spring);
   will-change: opacity, transform;
 }
 .reveal-spring.in-view {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translate3d(0, 0, 0) scale(1);
 }
-.delay-1 { transition-delay: 0.1s; }
-.delay-2 { transition-delay: 0.2s; }
+.delay-1 { transition-delay: 0.12s; }
+.delay-2 { transition-delay: 0.24s; }
+
+/* DentalOne 0.72 -> 1.0 Card Scale-Pop on Scroll */
+.card-pop {
+  opacity: 0;
+  transform: translate3d(0, 56px, 0) scale(0.74);
+  filter: blur(4px);
+  transition:
+    opacity 0.75s var(--spring),
+    transform 0.82s var(--bounce),
+    filter 0.65s var(--spring),
+    box-shadow 0.35s var(--spring),
+    border-color 0.3s;
+  transition-delay: var(--cd, 0ms);
+  will-change: transform, opacity;
+}
+.card-pop.in-view {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  filter: blur(0px);
+}
 
 @keyframes springPop {
-  0% { opacity: 0; transform: translateY(18px) scale(0.95); }
+  0% { opacity: 0; transform: translateY(20px) scale(0.93); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 .spring-pop {
-  animation: springPop 0.42s var(--spring) both;
+  animation: springPop 0.48s var(--spring) both;
 }
 
+/* DentalOne Diagonal X+Y Floating Badges + Spinning 3D Orbit Halo */
 @keyframes floatBobA {
-  0%, 100% { transform: rotate(-5deg) translateY(0px); }
-  50% { transform: rotate(-3deg) translateY(-9px); }
+  0%, 100% { transform: translate3d(-2px, 2px, 0) rotate(-4deg); }
+  50% { transform: translate3d(-11px, -16px, 0) rotate(-1.5deg); }
 }
 @keyframes floatBobB {
-  0%, 100% { transform: rotate(4deg) translateY(0px); }
-  50% { transform: rotate(2deg) translateY(-10px); }
+  0%, 100% { transform: translate3d(2px, -2px, 0) rotate(3deg); }
+  50% { transform: translate3d(12px, 14px, 0) rotate(0.5deg); }
+}
+@keyframes haloSpin {
+  0% { transform: translate(-50%, -50%) rotate(0deg) scale(1); }
+  50% { transform: translate(-50%, -50%) rotate(180deg) scale(1.04); }
+  100% { transform: translate(-50%, -50%) rotate(360deg) scale(1); }
+}
+@keyframes sheenSweep {
+  0% { transform: translateX(-140%) skewX(-22deg); }
+  45%, 100% { transform: translateX(260%) skewX(-22deg); }
 }
 @keyframes twinkle {
   0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.85; }
@@ -156,6 +267,7 @@ button, input, select, textarea {
 
 .d1-pill-inner {
   position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   gap: 0.85rem;
@@ -166,6 +278,18 @@ button, input, select, textarea {
   color: #FFFFFF;
   letter-spacing: -0.01em;
   transition: filter 0.3s var(--spring), padding 0.35s var(--spring);
+}
+.d1-pill-inner::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 42%;
+  background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.34) 50%, rgba(255,255,255,0) 100%);
+  transform: translateX(-140%) skewX(-22deg);
+  animation: sheenSweep 4.6s ease-in-out infinite;
+  pointer-events: none;
 }
 
 .d1-blue .d1-pill-inner {
@@ -582,10 +706,29 @@ button, input, select, textarea {
   font-weight: 500;
 }
 
-/* Portrait Showcase & Floating DentalOne Chips */
+/* Portrait Showcase, 3D Tilt & Floating DentalOne Chips */
 .d1-portrait-stage {
   position: relative;
   padding: 0.5rem;
+  perspective: 1100px;
+}
+.orbit-halo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 104%;
+  height: 104%;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(0, 145, 242, 0.32);
+  box-shadow: inset 0 0 40px rgba(56, 189, 248, 0.16);
+  pointer-events: none;
+  z-index: 0;
+  animation: haloSpin 22s linear infinite;
+}
+.portrait-frame {
+  z-index: 1;
+  transition: transform 0.25s ease-out, box-shadow 0.35s var(--spring);
+  transform-style: preserve-3d;
 }
 .float-chip {
   position: absolute;
@@ -689,6 +832,171 @@ button, input, select, textarea {
   font-weight: 700;
   font-size: 0.84rem;
   white-space: nowrap;
+}
+
+/* ==================== DENTALONE 3-AXIS SCROLL PARALLAX RIBBON ==================== */
+.parallax-ribbon {
+  overflow: hidden;
+  padding: 1.8rem 0 2.6rem;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F2F9FF 50%, #FFFFFF 100%);
+  user-select: none;
+}
+.parallax-track {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  text-align: center;
+}
+.px-line {
+  font-size: clamp(1.6rem, 4.4vw, 3.5rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  white-space: nowrap;
+  will-change: transform;
+  transition: transform 0.08s linear;
+}
+.px-left, .px-right {
+  color: rgba(10, 15, 50, 0.14);
+}
+.px-center {
+  font-size: clamp(2rem, 5.2vw, 4.2rem);
+}
+
+/* ==================== DENTALONE 5-CARD 3D DEPTH BLURRED CAROUSEL ==================== */
+.tc-header { text-align: center; }
+.tc-root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.4rem;
+}
+.tc-stage {
+  position: relative;
+  width: 100%;
+  height: 250px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  overflow: hidden;
+}
+.tc-card {
+  position: absolute;
+  width: 235px;
+  height: 228px;
+  border-radius: 22px;
+  background: linear-gradient(145deg, #FFFFFF 0%, #EDF6FF 100%);
+  border: 1.5px solid #FFFFFF;
+  outline: 1px solid var(--border);
+  box-shadow: 0 18px 40px rgba(0, 113, 189, 0.16);
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    transform 0.65s var(--spring),
+    opacity 0.65s var(--spring),
+    filter 0.65s var(--spring);
+  will-change: transform, opacity, filter;
+}
+.tc-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.2rem;
+  display: grid;
+  place-items: center;
+  margin-bottom: 0.7rem;
+  box-shadow: 0 8px 18px rgba(0, 85, 204, 0.25);
+}
+.tc-card strong {
+  font-size: 1rem;
+  color: var(--ink);
+  margin-bottom: 0.2rem;
+}
+.tc-card small {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-bottom: 0.55rem;
+}
+.tc-tag {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: var(--blue-soft);
+  color: var(--blue-deep);
+}
+.tc-quote-box {
+  max-width: 640px;
+  text-align: center;
+  min-height: 76px;
+  padding: 0 1rem;
+  transition: opacity 0.32s ease, transform 0.38s var(--spring);
+}
+.tc-quote-box.switching {
+  opacity: 0;
+  transform: translateY(8px);
+}
+.tc-quote-box p {
+  margin: 0 0 0.4rem;
+  font-size: 1.08rem;
+  font-weight: 500;
+  color: var(--ink);
+}
+.tc-quote-box span {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--blue-deep);
+}
+.tc-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+.tc-nav-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background: linear-gradient(135deg, #0091F2, #0055CC);
+  color: #fff;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(0, 145, 242, 0.32);
+  transition: transform 0.25s var(--bounce);
+}
+.tc-nav-btn:hover { transform: scale(1.1); }
+.tc-dots { display: flex; gap: 0.4rem; }
+.tc-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #CBD5E1;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  transition: all 0.3s var(--spring);
+}
+.tc-dot.active {
+  width: 24px;
+  background: var(--blue);
+}
+
+/* Orbiting Animated Border Glow on Key Interactive Cards */
+@keyframes borderGlowPulse {
+  0%, 100% { box-shadow: 0 14px 36px rgba(0, 145, 242, 0.12), 0 0 0 1px rgba(0, 145, 242, 0.14); }
+  50% { box-shadow: 0 18px 44px rgba(0, 145, 242, 0.24), 0 0 0 2px rgba(56, 189, 248, 0.42); }
+}
+.live-token-card, .booking-form-card, .zen-hero-card {
+  animation: borderGlowPulse 4.5s ease-in-out infinite;
 }
 
 /* ==================== 01-03 PROCESS STEPS STRIP ==================== */
@@ -2215,7 +2523,13 @@ input:focus, select:focus, textarea:focus {
     grid-template-columns: 1fr;
   }
   .hero-portrait-col { order: -1; }
-  .float-chip { display: none; }
+  .float-chip {
+    padding: 4px 11px 4px 6px;
+    font-size: 0.72rem;
+  }
+  .chip-icon { width: 25px; height: 25px; font-size: 0.78rem; }
+  .chip-top-left { top: -6px; left: 2px; }
+  .chip-bottom-right { top: 44%; bottom: auto; right: 2px; }
   .mobile-hero-cta {
     display: block;
     padding: 0.75rem 0.25rem 0.3rem;

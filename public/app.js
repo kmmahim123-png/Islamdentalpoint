@@ -6,13 +6,14 @@ import {
   TEETH_UPPER,
   TEETH_LOWER,
   TOOTH_STATES,
+  PATIENT_REVIEWS,
   MONTHS_BN,
   I18N,
   toBnDigits,
   formatBdt,
   formatTimeSlot,
   shortTimeSlot
-} from './data.js';
+} from './data.js?v=5';
 import {
   playDtmf,
   startRingtone,
@@ -20,7 +21,11 @@ import {
   speakBangla,
   stopSpeech,
   triggerPatientCall
-} from './ivr.js';
+} from './ivr.js?v=5';
+
+let revealObserver = null;
+let activeReviewIdx = 0;
+let reviewAutoTimer = null;
 
 const PRIMARY_CHAMBER_ID = 'islam-dental';
 const SINGLE_CHAMBER_FALLBACK = {
@@ -294,13 +299,44 @@ function applyLanguage() {
   $('brandDoctorName').textContent = doc.name;
   $('heroDocName').textContent = doc.name;
   $('heroDocTitle').textContent = doc.shortTitle;
-  $('heroBio').textContent = doc.bio;
   $('heroDegreeList').innerHTML = doc.degrees.map((d) => `<li>${escapeHtml(d)}</li>`).join('');
 
+  renderHeroWordStagger(dict, doc.bio);
   renderLiveStatus();
   renderServices();
   renderChambers();
   renderBookingSelectors();
+}
+
+function renderHeroWordStagger(dict, bioText) {
+  const titleEl = document.querySelector('.hero-title');
+  const bioEl = $('heroBio');
+  if (titleEl) {
+    titleEl.classList.remove('words-ready');
+    const w1 = (dict.heroTitle1 || '').trim().split(/\s+/).filter(Boolean);
+    const w2 = (dict.heroTitle2 || '').trim().split(/\s+/).filter(Boolean);
+    let idx = 0;
+    const part1 = w1
+      .map((w) => `<span class="w-blur" style="--wd:${idx++ * 52}ms">${escapeHtml(w)}</span>`)
+      .join(' ');
+    const part2 = w2
+      .map((w) => `<span class="w-blur w-blur-accent" style="--wd:${idx++ * 52}ms">${escapeHtml(w)}</span>`)
+      .join(' ');
+    titleEl.innerHTML = `${part1} ${part2}`;
+  }
+  if (bioEl) {
+    bioEl.classList.remove('words-ready');
+    const bw = (bioText || '').trim().split(/\s+/).filter(Boolean);
+    bioEl.innerHTML = bw
+      .map((w, i) => `<span class="w-blur" style="--wd:${180 + i * 24}ms">${escapeHtml(w)}</span>`)
+      .join(' ');
+  }
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      titleEl?.classList.add('words-ready');
+      bioEl?.classList.add('words-ready');
+    });
+  });
 }
 
 function renderLiveStatus() {
@@ -363,7 +399,7 @@ function renderServices() {
           : `~${s.duration_mins || 30}m`;
 
       return `
-        <article class="service-card">
+        <article class="service-card card-pop" style="--cd:${(idx % 3) * 85}ms">
           <div>
             <div class="sv-top">
               <span class="sv-index">${toBnDigits(String(idx + 1).padStart(2, '0'), lang)}</span>
@@ -381,6 +417,10 @@ function renderServices() {
         </article>`;
     })
     .join('');
+
+  if (revealObserver) {
+    $('servicesGrid').querySelectorAll('.card-pop').forEach((el) => revealObserver.observe(el));
+  }
 
   document.querySelectorAll('.book-service-trigger').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -814,7 +854,7 @@ function renderZenHome() {
   let freeCount = 0;
   let bookedCount = 0;
 
-  $('homeSlotBoard').innerHTML = TIME_SLOTS.map((slot) => {
+  $('homeSlotBoard').innerHTML = TIME_SLOTS.map((slot, idx) => {
     const booked = slotMap.get(slot.value);
     if (booked) {
       bookedCount++;
@@ -822,14 +862,14 @@ function renderZenHome() {
       const check =
         booked.call_status === 'confirmed_press_1' || booked.status === 'confirmed' ? '✓' : '•';
       return `
-        <button type="button" class="z-slot z-slot-booked" data-open-appt="${booked.id}" title="${escapeHtml(booked.patient_name)} (${escapeHtml(booked.service_name)})">
+        <button type="button" class="z-slot z-slot-booked spring-pop" style="animation-delay:${idx * 28}ms" data-open-appt="${booked.id}" title="${escapeHtml(booked.patient_name)} (${escapeHtml(booked.service_name)})">
           <div class="zs-time"><span>${slot.shortBn}</span><span>#${toBnDigits(booked.serial_no, 'bn')}</span></div>
           <div class="zs-sub">${check} ${escapeHtml(firstName)}</div>
         </button>`;
     }
     freeCount++;
     return `
-      <button type="button" class="z-slot z-slot-free" data-book-slot="${slot.value}" title="এই ফাঁকা সময়ে অ্যাপয়েন্টমেন্ট যোগ করুন">
+      <button type="button" class="z-slot z-slot-free spring-pop" style="animation-delay:${idx * 28}ms" data-book-slot="${slot.value}" title="এই ফাঁকা সময়ে অ্যাপয়েন্টমেন্ট যোগ করুন">
         <div class="zs-time"><span>${slot.shortBn}</span><span style="color:#0091F2;">+</span></div>
         <div class="zs-sub">● ফাঁকা</div>
       </button>`;
@@ -884,7 +924,7 @@ function renderZenPatientList() {
   }
 
   wrap.innerHTML = list
-    .map((a) => {
+    .map((a, idx) => {
       const due = Math.max(0, Number(a.total_fee || 0) - Number(a.paid_amount || 0));
       const isConfirmed = a.call_status === 'confirmed_press_1' || a.status === 'confirmed';
       const statusDot =
@@ -897,7 +937,7 @@ function renderZenPatientList() {
               : '';
 
       return `
-        <div class="zen-p-row ${isConfirmed ? 'is-confirmed' : ''}">
+        <div class="zen-p-row spring-pop ${isConfirmed ? 'is-confirmed' : ''}" style="animation-delay:${Math.min(idx, 8) * 32}ms">
           <div class="zen-p-left">
             <div class="zen-p-serial">#${toBnDigits(a.serial_no, 'bn')}</div>
             <div class="zen-p-info">
@@ -2030,27 +2070,190 @@ function bindEvents() {
   });
 }
 
+function animateCountUp(el) {
+  if (el.dataset.counted === '1') return;
+  el.dataset.counted = '1';
+  const target = Number(el.dataset.countup || 0);
+  const suffix = el.dataset.suffix || '';
+  const start = performance.now();
+  const dur = 1350;
+
+  const tick = (now) => {
+    const p = Math.min(1, (now - start) / dur);
+    const eased = 1 - Math.pow(1 - p, 4);
+    const val = Math.round(target * eased);
+    const formatted = val.toLocaleString('en-IN') + suffix;
+    el.textContent = state.lang === 'bn' ? toBnDigits(formatted, 'bn') : formatted;
+    if (p < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function setupReviewCarousel() {
+  const stage = $('tcStage');
+  const dotsWrap = $('tcDots');
+  if (!stage || !PATIENT_REVIEWS.length) return;
+
+  stage.innerHTML = PATIENT_REVIEWS.map(
+    (r, idx) => `
+    <div class="tc-card" data-ridx="${idx}">
+      <div class="tc-avatar" style="background:${r.color}">${escapeHtml(r.avatar)}</div>
+      <strong>${escapeHtml(r.name)}</strong>
+      <small>${escapeHtml(r.role)}</small>
+      <span class="tc-tag">★ ৫.০ • ${escapeHtml(r.tag)}</span>
+    </div>`
+  ).join('');
+
+  dotsWrap.innerHTML = PATIENT_REVIEWS.map(
+    (_, idx) => `<button type="button" class="tc-dot" data-rdot="${idx}" aria-label="Review ${idx + 1}"></button>`
+  ).join('');
+
+  const updatePositions = () => {
+    const n = PATIENT_REVIEWS.length;
+    const isMobile = window.innerWidth < 640;
+    const step1 = isMobile ? 135 : 215;
+    const step2 = isMobile ? 235 : 385;
+
+    stage.querySelectorAll('.tc-card').forEach((card, i) => {
+      let diff = i - activeReviewIdx;
+      if (diff > n / 2) diff -= n;
+      if (diff < -n / 2) diff += n;
+
+      let tx = 0;
+      let sc = 1;
+      let op = 1;
+      let bl = 0;
+      let z = 30;
+      if (Math.abs(diff) === 1) {
+        tx = diff * step1;
+        sc = 0.85;
+        op = 0.56;
+        bl = 2;
+        z = 20;
+      } else if (Math.abs(diff) >= 2) {
+        tx = Math.sign(diff) * step2;
+        sc = 0.72;
+        op = 0.26;
+        bl = 3.6;
+        z = 10;
+      }
+      card.style.transform = `translate3d(${tx}px, 0, 0) scale(${sc})`;
+      card.style.opacity = String(op);
+      card.style.filter = bl ? `blur(${bl}px)` : 'none';
+      card.style.zIndex = String(z);
+    });
+
+    dotsWrap.querySelectorAll('.tc-dot').forEach((d, i) => {
+      d.classList.toggle('active', i === activeReviewIdx);
+    });
+
+    const qBox = $('tcQuoteBox');
+    const cur = PATIENT_REVIEWS[activeReviewIdx];
+    qBox.classList.add('switching');
+    setTimeout(() => {
+      qBox.innerHTML = `<p>“${escapeHtml(cur.quote)}”</p><span>— ${escapeHtml(cur.name)} (${escapeHtml(cur.role)})</span>`;
+      qBox.classList.remove('switching');
+    }, 150);
+  };
+
+  const go = (nextIdx) => {
+    activeReviewIdx = (nextIdx + PATIENT_REVIEWS.length) % PATIENT_REVIEWS.length;
+    updatePositions();
+  };
+
+  stage.querySelectorAll('.tc-card').forEach((c) => {
+    c.addEventListener('click', () => go(Number(c.dataset.ridx)));
+  });
+  dotsWrap.querySelectorAll('.tc-dot').forEach((d) => {
+    d.addEventListener('click', () => go(Number(d.dataset.rdot)));
+  });
+  $('tcPrevBtn')?.addEventListener('click', () => go(activeReviewIdx - 1));
+  $('tcNextBtn')?.addEventListener('click', () => go(activeReviewIdx + 1));
+
+  updatePositions();
+  clearInterval(reviewAutoTimer);
+  reviewAutoTimer = setInterval(() => go(activeReviewIdx + 1), 4200);
+}
+
+function setupParallaxAndTilt() {
+  const sec = $('parallaxSection');
+  const lLeft = $('pxLineLeft');
+  const lCenter = $('pxLineCenter');
+  const lRight = $('pxLineRight');
+
+  let ticking = false;
+  const onScroll = () => {
+    if (ticking) return;
+    ticking = true;
+    requestAnimationFrame(() => {
+      ticking = false;
+      if (!sec || !lLeft) return;
+      const rect = sec.getBoundingClientRect();
+      const vh = window.innerHeight || 800;
+      const progress = Math.max(-1, Math.min(1, (vh * 0.55 - (rect.top + rect.height * 0.5)) / (vh * 0.7)));
+      lLeft.style.transform = `translate3d(${Math.round(-progress * 150)}px, 0, 0)`;
+      lRight.style.transform = `translate3d(${Math.round(progress * 150)}px, 0, 0)`;
+      lCenter.style.transform = `translate3d(0, ${Math.round(progress * -16)}px, 0) scale(${(1 + Math.abs(progress) * 0.03).toFixed(3)})`;
+    });
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  // Subtle interactive 3D cursor tilt on Doctor Portrait Frame
+  const stage = $('heroTiltStage');
+  const frame = stage?.querySelector('.portrait-frame');
+  if (stage && frame && window.matchMedia('(pointer: fine)').matches) {
+    stage.addEventListener('mousemove', (e) => {
+      const r = stage.getBoundingClientRect();
+      const nx = (e.clientX - r.left) / r.width - 0.5;
+      const ny = (e.clientY - r.top) / r.height - 0.5;
+      frame.style.transform = `rotateY(${(nx * 9).toFixed(2)}deg) rotateX(${(-ny * 8).toFixed(2)}deg)`;
+    });
+    stage.addEventListener('mouseleave', () => {
+      frame.style.transform = 'rotateY(0deg) rotateX(0deg)';
+    });
+  }
+}
+
 function setupScrollAnimations() {
-  const io = new IntersectionObserver(
+  revealObserver = new IntersectionObserver(
     (entries) => {
       entries.forEach((en) => {
-        if (en.isIntersecting) en.target.classList.add('in-view');
+        if (en.isIntersecting) {
+          en.target.classList.add('in-view');
+          en.target.querySelectorAll?.('[data-countup]').forEach(animateCountUp);
+          if (en.target.hasAttribute?.('data-countup')) animateCountUp(en.target);
+        }
       });
     },
     { threshold: 0.08 }
   );
-  document.querySelectorAll('.reveal-spring').forEach((el) => io.observe(el));
+  document.querySelectorAll('.reveal-spring, .card-pop, .step-card, [data-countup]').forEach((el) => {
+    if (el.classList.contains('step-card')) el.classList.add('card-pop');
+    revealObserver.observe(el);
+  });
+}
+
+function dismissPreloader(immediate = false) {
+  const pre = $('d1Preloader');
+  if (!pre) return;
+  setTimeout(() => pre.classList.add('is-done'), immediate ? 0 : 720);
 }
 
 async function init() {
+  const params = new URLSearchParams(window.location.search);
+  const isAdminBoot = params.get('mode') === 'admin';
+  dismissPreloader(isAdminBoot);
+
   renderBeforeAfter();
+  setupReviewCarousel();
+  setupParallaxAndTilt();
   bindEvents();
   setupScrollAnimations();
   await loadPublicData();
   setupRealtime();
 
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('mode') === 'admin') {
+  if (isAdminBoot) {
     if (state.adminPass) await attemptAdminLogin(state.adminPass, true);
     else $('adminLoginModal').classList.remove('hidden');
   }

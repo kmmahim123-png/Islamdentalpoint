@@ -10,9 +10,34 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=5" />
 </head>
 <body id="top">
+  <!-- DentalOne Animated SVG Stroke-Draw Preloader -->
+  <div class="d1-preloader no-print" id="d1Preloader" aria-hidden="true">
+    <div class="preloader-inner">
+      <svg class="preloader-tooth" viewBox="0 0 48 48" fill="none">
+        <path
+          d="M15.5 9.5C11.2 9.5 8.5 13.2 8.5 18.2C8.5 24.1 11.5 29 13.6 36.4C14.6 39.8 16.9 40 18.3 36.9L21 30.4C21.9 28.1 26.1 28.1 27 30.4L29.7 36.9C31.1 40 33.4 39.8 34.4 36.4C36.5 29 39.5 24.1 39.5 18.2C39.5 13.2 36.8 9.5 32.5 9.5C28.8 9.5 26.4 11.5 24 11.5C21.6 11.5 19.2 9.5 15.5 9.5Z"
+          stroke="url(#toothGrad)"
+          stroke-width="2.8"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+        <defs>
+          <linearGradient id="toothGrad" x1="8" y1="9" x2="40" y2="40" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#0055CC"/>
+            <stop offset="0.55" stop-color="#0091F2"/>
+            <stop offset="1" stop-color="#38BDF8"/>
+          </linearGradient>
+        </defs>
+      </svg>
+      <div class="preloader-brand">
+        <strong>ইসলাম ডেন্টাল পয়েন্ট</strong>
+        <span>ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)</span>
+      </div>
+    </div>
+  </div>
   <!-- Ambient DentalOne Sky Glow Background Orbs -->
   <div class="ambient-glow glow-1 no-print" aria-hidden="true"></div>
   <div class="ambient-glow glow-2 no-print" aria-hidden="true"></div>
@@ -106,7 +131,7 @@
             </a>
           </div>
 
-          <!-- DentalOne Avatar Stack + 4.9/5 Stars Social Proof -->
+          <!-- DentalOne Avatar Stack + Animated Counters -->
           <div class="d1-social-proof">
             <div class="avatar-stack" aria-hidden="true">
               <span class="av av-1">র</span>
@@ -115,8 +140,8 @@
               <span class="av av-4">মি</span>
             </div>
             <div class="proof-stat">
-              <strong data-i18n="happySmiles">১০,০০০+ সুস্থ হাসি</strong>
-              <span>বিসিএস (স্বাস্থ্য) ও বিএসএমএমইউ</span>
+              <strong><span data-countup="10000" data-suffix="+">১০,০০০+</span> <span data-i18n="happySmilesUnit">সুস্থ হাসি</span></strong>
+              <span><b data-countup="12" data-suffix="+">১২+</b> বছরের ক্লিনিক্যাল অভিজ্ঞতা</span>
             </div>
             <div class="proof-stars">
               <div class="stars-row">★★★★★</div>
@@ -139,7 +164,8 @@
 
         <!-- Right Visual Portrait Showcase (Shows FIRST on Mobile with Instant Book CTA!) -->
         <div class="hero-portrait-col reveal-spring delay-1">
-          <div class="d1-portrait-stage">
+          <div class="d1-portrait-stage" id="heroTiltStage">
+            <div class="orbit-halo" aria-hidden="true"></div>
             <!-- Floating Animated DentalOne Badges -->
             <div class="float-chip chip-top-left">
               <span class="chip-icon">🦷</span>
@@ -210,6 +236,15 @@
             <p data-i18n="step3Desc">ভিজিটের আগে অটো রিমাইন্ডার কল এবং লাইভ সিরিয়াল দেখার সুবিধা।</p>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- DentalOne 3-Axis Scroll-Linked Parallax Showcase -->
+    <section class="parallax-ribbon no-print" id="parallaxSection">
+      <div class="parallax-track">
+        <div class="px-line px-left" id="pxLineLeft">বিসিএস (স্বাস্থ্য) • ঢাকা ডেন্টাল কলেজ</div>
+        <div class="px-line px-center accent-blue" id="pxLineCenter">ইসলাম ডেন্টাল পয়েন্ট</div>
+        <div class="px-line px-right" id="pxLineRight">প্রস্থডোনটিক্স • বিএসএমএমইউ</div>
       </div>
     </section>
 
@@ -308,6 +343,26 @@
             <input type="range" min="5" max="95" value="50" id="baRange" class="ba-range-input" aria-label="Before and after smile comparison slider" />
           </div>
           <div class="ba-caption-box" id="baCaseDesc"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- DentalOne 5-Card 3D Depth Blurred Patient Review Carousel -->
+    <section class="section-block surface-ice" id="reviews-section">
+      <div class="container">
+        <div class="section-head tc-header">
+          <span class="d1-eyebrow">রোগীদের মতামত</span>
+          <h2 class="section-title">হাজারো রোগীর <span class="accent-blue">আস্থা ও ভালোবাসা</span></h2>
+        </div>
+
+        <div class="tc-root" id="tcCarouselRoot">
+          <div class="tc-stage" id="tcStage"></div>
+          <div class="tc-quote-box" id="tcQuoteBox"></div>
+          <div class="tc-controls">
+            <button type="button" class="tc-nav-btn" id="tcPrevBtn" aria-label="Previous review">←</button>
+            <div class="tc-dots" id="tcDots"></div>
+            <button type="button" class="tc-nav-btn" id="tcNextBtn" aria-label="Next review">→</button>
+          </div>
         </div>
       </div>
     </section>
@@ -1028,6 +1083,6 @@
   <!-- Printable A4 Prescription Pad -->
   <section id="printPad" class="print-only"></section>
 
-  <script type="module" src="/app.js"></script>
+  <script type="module" src="/app.js?v=5"></script>
 </body>
 </html>
