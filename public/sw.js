@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dr-rasel-admin-v1';
+const CACHE_NAME = 'dr-rasel-admin-v3';
 const SHELL_ASSETS = [
   '/?mode=admin',
   '/styles.css',

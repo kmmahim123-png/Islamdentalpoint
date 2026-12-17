@@ -1,14 +1,17 @@
 import {
   sb,
+  SMS_PRESET,
   DOCTOR,
   TIME_SLOTS,
   TEETH_UPPER,
   TEETH_LOWER,
   TOOTH_STATES,
+  MONTHS_BN,
   I18N,
   toBnDigits,
   formatBdt,
-  formatTimeSlot
+  formatTimeSlot,
+  shortTimeSlot
 } from './data.js';
 import {
   playDtmf,
@@ -19,8 +22,54 @@ import {
   triggerPatientCall
 } from './ivr.js';
 
+const PRIMARY_CHAMBER_ID = 'islam-dental';
+const SINGLE_CHAMBER_FALLBACK = {
+  id: 'islam-dental',
+  name_bn: 'ইসলাম ডেন্টাল পয়েন্ট',
+  name_en: 'Islam Dental Point',
+  address_bn: '৭৬৮ দনিয়া - ধোলাইপাড় রোড, দনিয়া, ঢাকা',
+  address_en: '768 Dhonia - Dholaipar Rd, Dania, Dhaka',
+  schedule_bn: 'প্রতিদিন বিকাল ৫:০০টা – রাত ১০:০০টা',
+  schedule_en: 'Daily • 5:00 PM – 10:00 PM',
+  phone: '+8801784676307',
+  map_link: 'https://maps.app.goo.gl/cHWpYoLixBeQ1SYP9',
+  map_query: 'Islam+Dental+Point,768+Dhonia+-+Dholaipar+Rd,Dhaka',
+  is_primary: true
+};
+
+function sanitizeSingleChamber(rows) {
+  const found = (rows || []).find((c) => c.id === PRIMARY_CHAMBER_ID);
+  if (!found) return [SINGLE_CHAMBER_FALLBACK];
+  return [
+    {
+      ...found,
+      schedule_bn: 'প্রতিদিন বিকাল ৫:০০টা – রাত ১০:০০টা',
+      schedule_en: 'Daily • 5:00 PM – 10:00 PM'
+    }
+  ];
+}
+
+function cleanSingleChamberNotice(text, lang = 'bn') {
+  if (!text || text.includes('আবেদীন') || text.includes('Abedin')) {
+    return lang === 'bn'
+      ? 'ইসলাম ডেন্টাল পয়েন্টে বিকাল ৫:০০টা থেকে রাত ১০:০০টা পর্যন্ত নিয়মিত রোগী দেখা হয়।'
+      : 'Regular consultations at Islam Dental Point (768 Dhonia - Dholaipar Rd, Dhaka), 5:00 PM – 10:00 PM.';
+  }
+  return text;
+}
+
+const SYSTEM_NOTES_PHONE = '__DOCTOR_NOTES__';
+const SYSTEM_NOTES_DATE = '2099-12-31';
+
 const todayIso = () => {
   const d = new Date();
+  const off = d.getTimezoneOffset() * 60000;
+  return new Date(d.getTime() - off).toISOString().slice(0, 10);
+};
+
+const shiftIsoDate = (iso, deltaDays) => {
+  const d = new Date((iso || todayIso()) + 'T12:00:00');
+  d.setDate(d.getDate() + deltaDays);
   const off = d.getTimezoneOffset() * 60000;
   return new Date(d.getTime() - off).toISOString().slice(0, 10);
 };
@@ -44,32 +93,40 @@ const state = {
   selectedCase: 'crown',
   selectedMapChamber: 'islam-dental',
   bookedSlots: new Set(),
-  // Admin state
+  // Doctor App (Admin) state
   adminPass: localStorage.getItem('dr_rasel_admin_pass') || '',
   isAdminUnlocked: false,
   appointments: [],
   transactions: [],
   dateSummary: [],
-  selectedAdminDate: '',
-  twilio: { sid: '', from: '', webhook_base: '', configured: false },
-  apptFilter: 'today',
+  focusDate: todayIso(),
+  apptFilter: 'focus',
   financePeriod: 'monthly',
   searchQuery: '',
-  // Clinical modal state
+  // Cloud-synced Quick Notes & SMS Config
+  notesRecordId: null,
+  doctorNotes: JSON.parse(localStorage.getItem('dr_rasel_notes_cache') || '[]'),
+  noteSearch: '',
+  smsConfig: JSON.parse(localStorage.getItem('dr_rasel_sms_cfg') || 'null') || {
+    provider: SMS_PRESET.provider || 'bulksmsbd',
+    senderId: SMS_PRESET.senderId || '',
+    apiKey: SMS_PRESET.apiKey || ''
+  },
+  twilio: { sid: '', from: '', webhook_base: '', configured: false },
+  // Modal working state
+  modalBookedSlots: new Set(),
+  editingOriginalSlot: '',
   activeClinicalAppt: null,
   selectedBrush: 'crown',
   workingToothChart: {},
-  // IVR simulator & batch queue
   activeSimAppt: null,
   batchCallQueue: [],
   autoCalledIds: new Set(),
-  // Admin-only PWA prompt
   deferredInstallPrompt: null
 };
 
 const $ = (id) => document.getElementById(id);
 
-// Suppress PWA install prompt for ordinary public visitors!
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();
   state.deferredInstallPrompt = e;
@@ -92,7 +149,6 @@ function escapeHtml(s = '') {
     .replace(/"/g, '&quot;');
 }
 
-/* ==================== ADMIN-ONLY PWA ACTIVATION ==================== */
 function unlockAdminPwa() {
   if (!document.getElementById('dynamicAdminManifest')) {
     const link = document.createElement('link');
@@ -106,33 +162,58 @@ function unlockAdminPwa() {
   }
 }
 
-/* ==================== BEFORE / AFTER DENTAL SVG ARTWORK ==================== */
+/* ==================== AUTOMATIC BOOKING SMS DISPATCH ==================== */
+async function sendBookingSms({ phone, patientName, chamberId, date, time, serialNo }) {
+  const chObj = state.chambers.find((c) => c.id === chamberId);
+  const chamberName = chObj ? chObj.name_bn : 'ইসলাম ডেন্টাল পয়েন্ট';
+  const timeLabel = formatTimeSlot(time, 'bn');
+
+  try {
+    const res = await fetch('/api/sms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        phone,
+        patientName,
+        chamberName,
+        date,
+        timeLabel,
+        serialNo: toBnDigits(serialNo, 'bn'),
+        apiKey: state.smsConfig.apiKey || SMS_PRESET.apiKey || '',
+        senderId: state.smsConfig.senderId || SMS_PRESET.senderId || '',
+        provider: state.smsConfig.provider || SMS_PRESET.provider || 'bulksmsbd'
+      })
+    });
+    return await res.json();
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+/* ==================== BEFORE / AFTER DENTAL SVG (DENTALONE PALETTE) ==================== */
 function buildSmileSvg(mode, isAfter) {
-  const bg = isAfter ? '#0E4436' : '#262320';
-  const lipOuter = '#B66368';
-  const gum = isAfter ? '#E58D92' : '#C96D70';
-  const toothFill = isAfter ? '#FCFBF7' : mode === 'whitening' ? '#E4CE9B' : '#EFE7D2';
+  const bg = isAfter ? '#004B99' : '#1E2433';
+  const lipOuter = '#C46872';
+  const gum = isAfter ? '#E98F96' : '#C96D70';
+  const toothFill = isAfter ? '#FFFFFF' : mode === 'whitening' ? '#E4CE9B' : '#EFE7D2';
   const calculus = !isAfter && mode === 'whitening';
   const brokenCrown = !isAfter && mode === 'crown';
 
   return `<svg viewBox="0 0 640 360" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid slice">
     <defs>
       <radialGradient id="glow_${mode}_${isAfter}" cx="50%" cy="50%" r="60%">
-        <stop offset="0%" stop-color="${isAfter ? '#1B6B56' : '#3B3530'}"/>
+        <stop offset="0%" stop-color="${isAfter ? '#0077E6' : '#31384A'}"/>
         <stop offset="100%" stop-color="${bg}"/>
       </radialGradient>
       <linearGradient id="enamel_${isAfter}" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="${toothFill}"/>
-        <stop offset="100%" stop-color="${isAfter ? '#EAE6DC' : '#D2BE8E'}"/>
+        <stop offset="100%" stop-color="${isAfter ? '#E6F2FF' : '#D2BE8E'}"/>
       </linearGradient>
     </defs>
     <rect width="640" height="360" fill="url(#glow_${mode}_${isAfter})"/>
-    <!-- Soft studio smile frame -->
-    <path d="M90 178 Q320 68 550 178 Q320 305 90 178 Z" fill="#3B1518" stroke="${lipOuter}" stroke-width="16" stroke-linejoin="round"/>
-    <!-- Upper Gingiva -->
+    <path d="M90 178 Q320 68 550 178 Q320 305 90 178 Z" fill="#361319" stroke="${lipOuter}" stroke-width="16" stroke-linejoin="round"/>
     <path d="M118 172 Q320 96 522 172 Q320 155 118 172 Z" fill="${gum}"/>
-    <!-- Upper Anterior & Premolar Arch -->
-    <g stroke="${isAfter ? '#D6D1C4' : '#A99260'}" stroke-width="1.6">
+    <g stroke="${isAfter ? '#CFE2F5' : '#A99260'}" stroke-width="1.6">
       <rect x="148" y="148" width="36" height="52" rx="12" fill="url(#enamel_${isAfter})"/>
       <rect x="186" y="140" width="40" height="62" rx="13" fill="url(#enamel_${isAfter})"/>
       <rect x="228" y="134" width="44" height="72" rx="14" fill="url(#enamel_${isAfter})"/>
@@ -157,11 +238,10 @@ function buildSmileSvg(mode, isAfter) {
     }
     ${
       isAfter
-        ? `<circle cx="305" cy="154" r="3" fill="#fff" opacity="0.9"/><path d="M298 145 L312 145 M305 138 L305 152" stroke="#fff" stroke-width="1.8" opacity="0.85"/>`
+        ? `<circle cx="305" cy="154" r="3.5" fill="#fff" opacity="0.95"/><path d="M297 145 L313 145 M305 137 L305 153" stroke="#fff" stroke-width="2" opacity="0.9"/>`
         : ''
     }
-    <!-- Lower Teeth Hint -->
-    <g opacity="0.88" fill="${isAfter ? '#F3F0E8' : '#D9C799'}">
+    <g opacity="0.9" fill="${isAfter ? '#F5FAFF' : '#D9C799'}">
       <rect x="206" y="212" width="34" height="34" rx="9"/>
       <rect x="242" y="215" width="36" height="36" rx="9"/>
       <rect x="280" y="216" width="38" height="36" rx="9"/>
@@ -169,7 +249,6 @@ function buildSmileSvg(mode, isAfter) {
       <rect x="360" y="215" width="36" height="36" rx="9"/>
       <rect x="398" y="212" width="34" height="34" rx="9"/>
     </g>
-    <!-- Lip Outline -->
     <path d="M90 178 Q320 68 550 178 Q320 305 90 178 Z" fill="none" stroke="${lipOuter}" stroke-width="14"/>
   </svg>`;
 }
@@ -181,18 +260,18 @@ function renderBeforeAfter() {
   const desc = $('baCaseDesc');
   if (mode === 'crown') {
     desc.innerHTML = `
-      <h3>প্রাকৃতিক রঙের জিরকোনিয়া সিরামিক ক্রাউন (Prosthodontics)</h3>
-      <p>ভাঙা, ফাঁকা বা রুট ক্যানেল করা দুর্বল দাঁতে বিএসএমএমইউ মানের নিখুঁত কালার-ম্যাচড জিরকোনিয়া ক্যাপ বসানোর পর স্বাভাবিক হাসির পূর্ণতা।</p>
-      <a href="#booking" class="btn-bronze">স্মাইল কনসালটেশন বুক করুন →</a>`;
+      <h3>ন্যাচারাল জিরকোনিয়া সিরামিক ক্রাউন</h3>
+      <p>ভাঙা বা রুট ক্যানেল করা দাঁতে বিএসএমএমইউ মানের নিখুঁত কালার-ম্যাচড জিরকোনিয়া ক্যাপ বসানোর পর স্বাভাবিক ও উজ্জ্বল হাসি।</p>
+      <a href="#booking" class="d1-pill d1-dark"><span class="d1-pill-inner"><span>অ্যাপয়েন্টমেন্ট নিন</span><i class="d1-arrow">→</i></span></a>`;
   } else {
     desc.innerHTML = `
-      <h3>আল্ট্রাসনিক স্কেলিং, পলিশিং ও লেজার হোয়াইটেনিং</h3>
-      <p>দাঁতের গোড়ায় জমে থাকা পাথর (Calculus), লালচে মাড়ি ও দীর্ঘদিনের দাগ দূর করে মাত্র এক ভিজিটেই সুস্থ মাড়ি ও উজ্জ্বল হাসি।</p>
-      <a href="#booking" class="btn-bronze">স্কেলিং অ্যাপয়েন্টমেন্ট নিন →</a>`;
+      <h3>আল্ট্রাসনিক স্কেলিং ও স্মাইল হোয়াইটেনিং</h3>
+      <p>দাঁতের পাথর ও দীর্ঘদিনের দাগ দূর করে মাত্র এক ভিজিটেই সুস্থ মাড়ি ও ঝকঝকে হাসি।</p>
+      <a href="#booking" class="d1-pill d1-dark"><span class="d1-pill-inner"><span>স্কেলিং বুক করুন</span><i class="d1-arrow">→</i></span></a>`;
   }
 }
 
-/* ==================== LANGUAGE & PUBLIC RENDERING ==================== */
+/* ==================== PUBLIC SITE RENDERING ==================== */
 function applyLanguage() {
   const lang = state.lang;
   document.documentElement.lang = lang;
@@ -227,14 +306,13 @@ function applyLanguage() {
 function renderLiveStatus() {
   const lang = state.lang;
   const cs = state.clinicState;
-  const activeCh =
-    state.chambers.find((c) => c.id === cs.active_chamber_id) || state.chambers[0];
-  const chName = activeCh ? (lang === 'bn' ? activeCh.name_bn : activeCh.name_en) : '';
+  const activeCh = state.chambers[0] || SINGLE_CHAMBER_FALLBACK;
+  const chName = lang === 'bn' ? activeCh.name_bn : activeCh.name_en;
 
   const statusMap = {
-    open: { bn: 'চেম্বার খোলা আছে', en: 'Chamber Open Now', cls: 'live-pill' },
-    break: { bn: 'সাময়িক বিরতি চলছে', en: 'Short Break', cls: 'badge badge-pending' },
-    closed: { bn: 'চেম্বার এখন বন্ধ', en: 'Currently Closed', cls: 'badge badge-declined' }
+    open: { bn: 'চেম্বার খোলা আছে', en: 'Open Now', cls: 'live-pill' },
+    break: { bn: 'সাময়িক বিরতি', en: 'Short Break', cls: 'z-pill' },
+    closed: { bn: 'এখন বন্ধ', en: 'Closed', cls: 'z-pill' }
   };
   const st = statusMap[cs.queue_status] || statusMap.open;
 
@@ -252,11 +330,14 @@ function renderLiveStatus() {
     lang
   );
 
-  $('publicDoctorNotice').textContent = lang === 'bn' ? cs.notice_bn : cs.notice_en;
+  $('publicDoctorNotice').textContent = cleanSingleChamberNotice(
+    lang === 'bn' ? cs.notice_bn : cs.notice_en,
+    lang
+  );
   $('ribbonStatusText').textContent =
     lang === 'bn'
-      ? `${st.bn} • ${chName} • এখন চলছে সিরিয়াল #${toBnDigits(cs.current_serial, 'bn')}`
-      : `${st.en} • ${chName} • Serving Serial #${cs.current_serial}`;
+      ? `${st.bn} • ${chName} • সিরিয়াল #${toBnDigits(cs.current_serial, 'bn')}`
+      : `${st.en} • ${chName} • Serial #${cs.current_serial}`;
 }
 
 function renderServices() {
@@ -278,8 +359,8 @@ function renderServices() {
           : formatBdt(s.price_min, lang);
       const durText =
         lang === 'bn'
-          ? `~${toBnDigits(s.duration_mins || 30, 'bn')} মিনিট`
-          : `~${s.duration_mins || 30} mins`;
+          ? `~${toBnDigits(s.duration_mins || 30, 'bn')} মি.`
+          : `~${s.duration_mins || 30}m`;
 
       return `
         <article class="service-card">
@@ -293,7 +374,7 @@ function renderServices() {
           </div>
           <div class="sv-foot">
             <span class="sv-price">${priceText}</span>
-            <button type="button" class="btn-outline btn-sm book-service-trigger" data-sv-id="${s.id}">
+            <button type="button" class="btn-ice-pill btn-sm book-service-trigger" data-sv-id="${s.id}">
               ${escapeHtml(I18N[lang].bookThisBtn)} →
             </button>
           </div>
@@ -315,85 +396,42 @@ function renderServices() {
 function renderChambers() {
   const lang = state.lang;
   const wrap = $('chamberCardsList');
-  if (!state.chambers.length) return;
+  const c = state.chambers[0] || SINGLE_CHAMBER_FALLBACK;
+  const name = lang === 'bn' ? c.name_bn : c.name_en;
+  const addr = lang === 'bn' ? c.address_bn : c.address_en;
+  const sched = lang === 'bn' ? c.schedule_bn : c.schedule_en;
 
-  wrap.innerHTML = state.chambers
-    .map((c, idx) => {
-      const isActive = c.id === state.selectedMapChamber;
-      const badge =
-        idx === 0
-          ? lang === 'bn'
-            ? 'প্রধান চেম্বার'
-            : 'Primary Chamber'
-          : lang === 'bn'
-            ? 'দ্বিতীয় চেম্বার'
-            : 'Second Chamber';
-      const name = lang === 'bn' ? c.name_bn : c.name_en;
-      const addr = lang === 'bn' ? c.address_bn : c.address_en;
-      const sched = lang === 'bn' ? c.schedule_bn : c.schedule_en;
+  wrap.innerHTML = `
+    <div class="chamber-card active">
+      <span class="chamber-badge">${lang === 'bn' ? 'প্রধান চেম্বার' : 'Main Chamber'}</span>
+      <h3>${escapeHtml(name)}</h3>
+      <div class="chamber-meta">
+        <div>📍 ${escapeHtml(addr)}</div>
+        <div>🕔 ${escapeHtml(sched)}</div>
+        <div>📞 ${lang === 'bn' ? DOCTOR.phoneDisplayBn : DOCTOR.phoneDisplayEn}</div>
+      </div>
+      <div class="btn-row-wrap">
+        <a href="https://maps.app.goo.gl/cHWpYoLixBeQ1SYP9" target="_blank" rel="noopener" class="btn-ice-pill btn-sm">
+          ${lang === 'bn' ? 'গুগল ম্যাপ খুলুন ↗' : 'Open Google Maps ↗'}
+        </a>
+        <a href="#booking" class="btn-blue-solid btn-sm">
+          ${lang === 'bn' ? 'অ্যাপয়েন্টমেন্ট নিন →' : 'Book Appointment →'}
+        </a>
+      </div>
+    </div>`;
 
-      return `
-        <div class="chamber-card ${isActive ? 'active' : ''}" data-chamber-id="${c.id}">
-          <span class="chamber-badge">${badge}</span>
-          <h3>${escapeHtml(name)}</h3>
-          <div class="chamber-meta">
-            <div>📍 ${escapeHtml(addr)}</div>
-            <div>🕔 ${escapeHtml(sched)}</div>
-            <div>📞 ${lang === 'bn' ? DOCTOR.phoneDisplayBn : DOCTOR.phoneDisplayEn}</div>
-          </div>
-          <div class="btn-row-wrap">
-            <button type="button" class="btn-outline btn-sm select-map-btn" data-chamber-id="${c.id}">
-              ${lang === 'bn' ? 'ম্যাপে দেখুন' : 'Show on Map'}
-            </button>
-            <button type="button" class="btn-primary btn-sm book-chamber-btn" data-chamber-id="${c.id}">
-              ${lang === 'bn' ? 'এই চেম্বারে বুকিং দিন' : 'Book Here'}
-            </button>
-          </div>
-        </div>`;
-    })
-    .join('');
-
-  const activeObj =
-    state.chambers.find((c) => c.id === state.selectedMapChamber) || state.chambers[0];
-  if (activeObj) {
-    $('mapActiveTitle').textContent = lang === 'bn' ? activeObj.name_bn : activeObj.name_en;
-    $('mapActiveAddr').textContent = lang === 'bn' ? activeObj.address_bn : activeObj.address_en;
-    const coords =
-      activeObj.id === 'abedin-dental'
-        ? { lat: 23.7004, lon: 90.4458, bbox: '90.4360%2C23.6955%2C90.4555%2C23.7055' }
-        : { lat: 23.7018, lon: 90.4412, bbox: '90.4310%2C23.6965%2C90.4515%2C23.7070' };
-    const targetSrc = `https://www.openstreetmap.org/export/embed.html?bbox=${coords.bbox}&layer=mapnik&marker=${coords.lat}%2C${coords.lon}`;
-    if ($('chamberMapIframe').getAttribute('src') !== targetSrc) {
-      $('chamberMapIframe').setAttribute('src', targetSrc);
-    }
+  $('mapActiveTitle').textContent = name;
+  $('mapActiveAddr').textContent = addr;
+  const targetSrc =
+    'https://www.openstreetmap.org/export/embed.html?bbox=90.4310%2C23.6965%2C90.4515%2C23.7070&layer=mapnik&marker=23.7018%2C90.4412';
+  if ($('chamberMapIframe').getAttribute('src') !== targetSrc) {
+    $('chamberMapIframe').setAttribute('src', targetSrc);
   }
-
-  wrap.querySelectorAll('.chamber-card').forEach((card) => {
-    card.addEventListener('click', (e) => {
-      const cid = card.dataset.chamberId;
-      if (e.target.closest('.book-chamber-btn')) {
-        $('bkChamber').value = cid;
-        updateChamberDayHint();
-        document.getElementById('booking').scrollIntoView({ behavior: 'smooth' });
-        return;
-      }
-      state.selectedMapChamber = cid;
-      renderChambers();
-    });
-  });
 }
 
 function renderBookingSelectors() {
   const lang = state.lang;
-  const chSelect = $('bkChamber');
-  const prevCh = chSelect.value || 'islam-dental';
-  chSelect.innerHTML = state.chambers
-    .map(
-      (c) =>
-        `<option value="${c.id}">${escapeHtml(lang === 'bn' ? c.name_bn : c.name_en)}</option>`
-    )
-    .join('');
-  chSelect.value = prevCh;
+  $('bkChamber').value = PRIMARY_CHAMBER_ID;
 
   const svSelect = $('bkService');
   const prevSv = svSelect.value;
@@ -423,8 +461,8 @@ function renderBookingSelectors() {
     if (allFull) {
       fullMsg.textContent =
         lang === 'bn'
-          ? 'দুঃখিত, এই তারিখের সব সময় বুক হয়ে গেছে। অনুগ্রহ করে অন্য একটি তারিখ বেছে নিন।'
-          : 'All time slots for this date are booked. Please choose another date.';
+          ? 'এই তারিখের সব সময় বুক হয়ে গেছে। অনুগ্রহ করে অন্য তারিখ বেছে নিন।'
+          : 'All time slots for this date are booked. Please pick another date.';
       fullMsg.classList.remove('hidden');
     } else {
       fullMsg.classList.add('hidden');
@@ -447,16 +485,13 @@ function renderBookingSelectors() {
       renderBookingSelectors();
     });
   });
-
-  updateChamberDayHint();
 }
 
 async function loadBookedSlots() {
   const dateVal = $('bkDate').value || todayIso();
-  const chVal = $('bkChamber').value || 'islam-dental';
   const { data, error } = await sb.rpc('get_booked_slots', {
     p_date: dateVal,
-    p_chamber_id: chVal
+    p_chamber_id: PRIMARY_CHAMBER_ID
   });
   if (!error && Array.isArray(data)) {
     state.bookedSlots = new Set(data);
@@ -464,22 +499,7 @@ async function loadBookedSlots() {
   }
 }
 
-function updateChamberDayHint() {
-  const ch = $('bkChamber').value;
-  const dtVal = $('bkDate').value;
-  const hint = $('chamberDayHint');
-  if (!dtVal) return hint.classList.add('hidden');
-  const day = new Date(dtVal + 'T12:00:00').getDay(); // 0=Sun, 3=Wed
-  if (ch === 'abedin-dental' && day !== 0 && day !== 3) {
-    hint.textContent =
-      'নোট: আবেদীন ডেন্টাল কেয়ারে সাধারণত রবিবার ও বুধবার বিকাল ৫টা–১০টা পর্যন্ত রোগী দেখা হয়। অন্যান্য দিন ইসলাম ডেন্টাল পয়েন্টে সিরিয়াল নিতে পারেন।';
-    hint.classList.remove('hidden');
-  } else {
-    hint.classList.add('hidden');
-  }
-}
-
-/* ==================== PUBLIC DATA LOAD & REALTIME ==================== */
+/* ==================== PUBLIC LOAD, REALTIME & BOOKING ==================== */
 async function loadPublicData() {
   const [chRes, svRes, csRes] = await Promise.all([
     sb.from('chambers').select('*').order('is_primary', { ascending: false }),
@@ -487,13 +507,13 @@ async function loadPublicData() {
     sb.from('clinic_state').select('*').eq('id', 1).single()
   ]);
 
-  if (chRes.data) state.chambers = chRes.data;
+  state.chambers = sanitizeSingleChamber(chRes.data);
   if (svRes.data) state.services = svRes.data;
-  if (csRes.data) state.clinicState = csRes.data;
+  if (csRes.data) state.clinicState = { ...csRes.data, active_chamber_id: PRIMARY_CHAMBER_ID };
 
   const qRes = await sb.rpc('get_queue_summary', {
     p_date: todayIso(),
-    p_chamber_id: state.clinicState.active_chamber_id
+    p_chamber_id: PRIMARY_CHAMBER_ID
   });
   if (qRes.data) state.queueSummary = qRes.data;
 
@@ -504,48 +524,43 @@ async function loadPublicData() {
 let realtimeDebounceTimer = null;
 function setupRealtime() {
   sb.channel('clinic-live-channel')
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'clinic_state' },
-      (payload) => {
-        // Apply clinic_state instantly in memory (zero extra DB query for 1000+ viewers)
-        if (payload.new) {
-          state.clinicState = payload.new;
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'clinic_state' }, (payload) => {
+      if (payload.new) {
+        state.clinicState = payload.new;
+        renderLiveStatus();
+      }
+      clearTimeout(realtimeDebounceTimer);
+      const jitter = 600 + Math.floor(Math.random() * 1400);
+      realtimeDebounceTimer = setTimeout(async () => {
+        const qRes = await sb.rpc('get_queue_summary', {
+          p_date: todayIso(),
+          p_chamber_id: PRIMARY_CHAMBER_ID
+        });
+        if (qRes.data) {
+          state.queueSummary = qRes.data;
           renderLiveStatus();
         }
-        // Jittered debounce avoids thundering-herd spikes when many users are online
-        clearTimeout(realtimeDebounceTimer);
-        const jitter = 600 + Math.floor(Math.random() * 1600);
-        realtimeDebounceTimer = setTimeout(async () => {
-          const qRes = await sb.rpc('get_queue_summary', {
-            p_date: todayIso(),
-            p_chamber_id: state.clinicState.active_chamber_id
-          });
-          if (qRes.data) {
-            state.queueSummary = qRes.data;
-            renderLiveStatus();
-          }
-          await loadBookedSlots();
-          if (state.isAdminUnlocked) await loadAdminDashboard(true);
-        }, jitter);
-      }
-    )
+        await loadBookedSlots();
+        if (state.isAdminUnlocked) await loadAdminDashboard(true);
+      }, jitter);
+    })
     .subscribe();
 }
 
-/* ==================== PUBLIC BOOKING & SELF-LOOKUP ==================== */
 async function handlePublicBooking(e) {
   e.preventDefault();
   const btn = $('bkSubmitBtn');
+  const lbl = $('bkSubmitLabel');
+  const enteredPhone = $('bkPhone').value.trim();
   btn.disabled = true;
-  btn.textContent = 'সিরিয়াল তৈরি হচ্ছে...';
+  if (lbl) lbl.textContent = 'বুকিং হচ্ছে...';
 
   try {
     const svOpt = $('bkService').selectedOptions[0];
     const estFee = Number(svOpt?.dataset?.fee || 500);
     const { data, error } = await sb.rpc('book_appointment', {
       p_name: $('bkName').value,
-      p_phone: $('bkPhone').value,
+      p_phone: enteredPhone,
       p_age: $('bkAge').value ? Number($('bkAge').value) : null,
       p_chamber_id: $('bkChamber').value,
       p_service_name: $('bkService').value,
@@ -557,6 +572,16 @@ async function handlePublicBooking(e) {
 
     if (error) throw error;
 
+    // Trigger Automatic Confirmation SMS to Patient!
+    const smsRes = await sendBookingSms({
+      phone: enteredPhone,
+      patientName: data.patient_name,
+      chamberId: data.chamber_id,
+      date: data.appointment_date,
+      time: data.appointment_time,
+      serialNo: data.serial_no
+    });
+
     const chObj = state.chambers.find((c) => c.id === data.chamber_id);
     const chTitle = chObj ? chObj.name_bn : data.chamber_id;
     const serialBn = toBnDigits(String(data.serial_no).padStart(2, '0'), 'bn');
@@ -564,31 +589,35 @@ async function handlePublicBooking(e) {
       `আসসালামু আলাইকুম, আমি ${data.patient_name}। ${chTitle}-এ ${data.appointment_date} তারিখ (${formatTimeSlot(data.appointment_time, 'bn')}) আমার সিরিয়াল #${data.serial_no} বুক করেছি।`
     );
 
+    const smsLine = smsRes?.configured
+      ? '📩 আপনার মোবাইলে কনফার্মেশন SMS পাঠানো হয়েছে!'
+      : '📩 আপনার বুকিং ও SMS তথ্য সিস্টেমে রেকর্ড হয়েছে।';
+
     const ticket = $('bookingSuccessTicket');
     ticket.innerHTML = `
-      <h3>✓ অভিনন্দন! আপনার অ্যাপয়েন্টমেন্ট নিশ্চিত হয়েছে</h3>
-      <p style="font-size:1.35rem;font-weight:700;margin:0.35rem 0;">আপনার সিরিয়াল নম্বর: #${serialBn}</p>
-      <p style="margin:0.2rem 0;font-size:0.9rem;">চেম্বার: ${escapeHtml(chTitle)} • তারিখ: ${escapeHtml(data.appointment_date)} • সময়: ${escapeHtml(formatTimeSlot(data.appointment_time, 'bn'))}</p>
-      <p style="margin:0.4rem 0 0.9rem;font-size:0.84rem;opacity:0.9;">নির্ধারিত সময়ের আগে আমাদের ওয়েবসাইট থেকে আপনার ফোনে অটোমেটিক কনফার্মেশন কল যাবে।</p>
-      <a href="https://wa.me/8801784676307?text=${waMsg}" target="_blank" rel="noopener" class="btn-bronze btn-sm">WhatsApp-এ বুকিং কপি পাঠান ↗</a>
+      <h3>✓ অভিনন্দন! অ্যাপয়েন্টমেন্ট নিশ্চিত হয়েছে</h3>
+      <p style="font-size:1.4rem;font-weight:800;margin:0.3rem 0;">সিরিয়াল নম্বর: #${serialBn}</p>
+      <p style="margin:0.2rem 0;font-size:0.9rem;">${escapeHtml(chTitle)} • ${escapeHtml(data.appointment_date)} • ${escapeHtml(formatTimeSlot(data.appointment_time, 'bn'))}</p>
+      <p style="margin:0.35rem 0 0.85rem;font-size:0.83rem;color:#BAE6FD;">${smsLine}</p>
+      <a href="https://wa.me/8801784676307?text=${waMsg}" target="_blank" rel="noopener" class="btn-ice-pill btn-sm">WhatsApp-এ বুকিং কপি ↗</a>
     `;
     ticket.classList.remove('hidden');
     $('publicBookingForm').reset();
     $('bkDate').value = todayIso();
-    showToast(`সিরিয়াল #${serialBn} সফলভাবে বুক হয়েছে!`);
+    showToast(`সিরিয়াল #${serialBn} নিশ্চিত হয়েছে!`);
     await loadBookedSlots();
     await loadPublicData();
   } catch (err) {
     const rawMsg = err.message || 'বুকিং সম্পন্ন করা যায়নি';
     if (rawMsg.includes('SLOT_TAKEN') || rawMsg.includes('uq_appointments_active_slot')) {
-      showToast('দুঃখিত, এই সময়টি ইতিমধ্যে বুক হয়ে গেছে! অন্য একটি ফাঁকা সময় বেছে নিন।');
+      showToast('এই সময়টি ইতিমধ্যে বুক হয়ে গেছে! অন্য একটি ফাঁকা সময় বেছে নিন।');
       await loadBookedSlots();
     } else {
       showToast(rawMsg);
     }
   } finally {
     btn.disabled = false;
-    btn.textContent = I18N[state.lang].formSubmit;
+    if (lbl) lbl.textContent = I18N[state.lang].formSubmit;
   }
 }
 
@@ -606,32 +635,31 @@ async function handlePatientLookup(e) {
     .map((a) => {
       const due = Math.max(0, Number(a.total_fee || 0) - Number(a.paid_amount || 0));
       const ch = state.chambers.find((c) => c.id === a.chamber_id)?.name_bn || a.chamber_id;
-      const callApproved =
+      const badge =
         a.call_status === 'confirmed_press_1' || a.status === 'confirmed'
-          ? '<span class="badge badge-approved">✓ আসবো (Approved)</span>'
-          : '<span class="badge badge-pending">অপেক্ষমাণ</span>';
+          ? '<span class="z-pill z-pill-ok">✓ কনফার্মড</span>'
+          : '<span class="z-pill">অপেক্ষমাণ</span>';
       return `
         <div class="lookup-item">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;">
             <strong>সিরিয়াল #${toBnDigits(a.serial_no, 'bn')} — ${escapeHtml(a.patient_name)}</strong>
-            ${callApproved}
+            ${badge}
           </div>
           <div>🏥 ${escapeHtml(ch)} • 📅 ${escapeHtml(a.appointment_date)} (${escapeHtml(formatTimeSlot(a.appointment_time, 'bn'))})</div>
-          <div>🦷 চিকিৎসা: ${escapeHtml(a.service_name)}</div>
-          <div>💳 মোট বিল: ${formatBdt(a.total_fee, 'bn')} • জমা: ${formatBdt(a.paid_amount, 'bn')} • বাকি: <b>${formatBdt(due, 'bn')}</b></div>
-          ${a.next_visit_date ? `<div style="color:#0B392E;font-weight:700;margin-top:0.25rem;">📌 আবার আসবেন: ${escapeHtml(a.next_visit_date)} (${escapeHtml(a.next_visit_note || 'ফলোআপ')})</div>` : ''}
+          <div>💳 বিল: ${formatBdt(a.total_fee, 'bn')} • জমা: ${formatBdt(a.paid_amount, 'bn')} • বাকি: <b>${formatBdt(due, 'bn')}</b></div>
+          ${a.next_visit_date ? `<div style="color:#0055CC;font-weight:700;margin-top:0.2rem;">📌 পরবর্তী ডেট: ${escapeHtml(a.next_visit_date)} (${escapeHtml(a.next_visit_note || 'ফলোআপ')})</div>` : ''}
         </div>`;
     })
     .join('');
 }
 
-/* ==================== ADMIN AUTH & DASHBOARD ==================== */
+/* ==================== ZEN DOCTOR APP AUTH & CLOUD SYNC ==================== */
 async function attemptAdminLogin(pass, silent = false) {
   try {
     const { data: ok, error } = await sb.rpc('verify_admin', { p_pass: pass });
     if (error) {
       if (!silent) {
-        $('adminLoginError').textContent = 'সার্ভার বা ডাটাবেজে সংযোগ করা যাচ্ছে না। কিছুক্ষণ পর আবার চেষ্টা করুন।';
+        $('adminLoginError').textContent = 'ডাটাবেজে সংযোগ করা যাচ্ছে না। কিছুক্ষণ পর আবার চেষ্টা করুন।';
         $('adminLoginError').classList.remove('hidden');
       }
       return false;
@@ -649,12 +677,10 @@ async function attemptAdminLogin(pass, silent = false) {
     $('adminLoginError').classList.add('hidden');
     $('adminLoginModal').classList.add('hidden');
 
-    // Unlock Doctor-Only PWA Download & Service Worker!
     unlockAdminPwa();
-
     await loadAdminDashboard();
     showAdminScreen(true);
-    if (!silent) showToast('ডক্টর অ্যাডমিন প্যানেলে স্বাগতম!');
+    if (!silent) showToast('ডক্টর অ্যাপে স্বাগতম!');
     return true;
   } catch (_) {
     return false;
@@ -675,221 +701,227 @@ async function loadAdminDashboard(silent = false) {
     if (!silent) showToast('ডাটা লোড করতে সমস্যা হয়েছে');
     return;
   }
-  state.appointments = data.appointments || [];
-  state.transactions = data.transactions || [];
-  state.dateSummary = data.date_summary || [];
-  state.services = data.services || [];
-  state.chambers = data.chambers || [];
-  if (data.clinic_state) state.clinicState = data.clinic_state;
-  if (data.twilio) state.twilio = data.twilio;
 
-  renderAdminTopStrip();
-  renderAdminDateWiseBar();
-  renderAdminAppointments();
-  renderAdminFinance();
-  renderAdminIvrTab();
-  renderAdminPricingTab();
-}
-
-function renderAdminDateWiseBar() {
-  const today = todayIso();
-  const tmr = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 10);
-
-  if ($('adminDateFilterInput')) {
-    $('adminDateFilterInput').value = state.selectedAdminDate || '';
-  }
-
-  const chipsWrap = $('adminDateSummaryChips');
-  if (chipsWrap) {
-    // Fallback compute dateSummary client-side if SQL upgrade hasn't run yet
-    const summaryList = state.dateSummary.length
-      ? state.dateSummary
-      : Object.values(
-          state.appointments.reduce((acc, a) => {
-            const d = a.appointment_date;
-            if (!acc[d]) {
-              acc[d] = {
-                appointment_date: d,
-                total_count: 0,
-                confirmed_count: 0,
-                completed_count: 0,
-                total_paid: 0,
-                total_due: 0
-              };
-            }
-            if (a.status !== 'cancelled') {
-              acc[d].total_count++;
-              if (a.call_status === 'confirmed_press_1' || a.status === 'confirmed') acc[d].confirmed_count++;
-              if (a.status === 'completed') acc[d].completed_count++;
-              acc[d].total_paid += Number(a.paid_amount || 0);
-              acc[d].total_due += Math.max(0, Number(a.total_fee || 0) - Number(a.paid_amount || 0));
-            }
-            return acc;
-          }, {})
-        ).sort((a, b) => (a.appointment_date < b.appointment_date ? 1 : -1));
-
-    chipsWrap.innerHTML = summaryList
-      .map((ds) => {
-        const tag =
-          ds.appointment_date === today
-            ? 'আজ'
-            : ds.appointment_date === tmr
-              ? 'আগামীকাল'
-              : ds.appointment_date < today
-                ? 'গত'
-                : 'আসন্ন';
-        const isActive = state.selectedAdminDate === ds.appointment_date;
-        return `
-          <button type="button" class="date-chip-btn ${isActive ? 'active' : ''}" data-pick-date="${ds.appointment_date}">
-            <strong>${escapeHtml(ds.appointment_date)} (${tag})</strong>
-            <span>মোট ${toBnDigits(ds.total_count, 'bn')} জন • ✓ ${toBnDigits(ds.confirmed_count, 'bn')}</span>
-          </button>`;
-      })
-      .join('');
-
-    chipsWrap.querySelectorAll('[data-pick-date]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.selectedAdminDate = btn.dataset.pickDate;
-        state.apptFilter = 'bydate';
-        $('apptFilterPills').querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
-        renderAdminDateWiseBar();
-        renderAdminAppointments();
-      });
-    });
-
-    const banner = $('adminSelectedDateBanner');
-    if (banner) {
-      if (state.selectedAdminDate) {
-        const matched = summaryList.find((x) => x.appointment_date === state.selectedAdminDate) || {
-          total_count: 0,
-          confirmed_count: 0,
-          completed_count: 0,
-          total_paid: 0,
-          total_due: 0
-        };
-        const tense = state.selectedAdminDate < today ? 'এসেছিল' : 'আসবে';
-        banner.innerHTML = `
-          <span>📅 তারিখ: <b>${escapeHtml(state.selectedAdminDate)}</b></span>
-          <span>👥 মোট রোগী (${tense}): <b>${toBnDigits(matched.total_count, 'bn')} জন</b></span>
-          <span>✓ আসবো কনফার্মড: <b>${toBnDigits(matched.confirmed_count, 'bn')} জন</b></span>
-          <span>✅ সম্পন্ন: <b>${toBnDigits(matched.completed_count, 'bn')} জন</b></span>
-          <span>💰 জমা: <b>${formatBdt(matched.total_paid, 'bn')}</b> • বাকি: <b>${formatBdt(matched.total_due, 'bn')}</b></span>
-        `;
-        banner.classList.remove('hidden');
-      } else {
-        banner.classList.add('hidden');
-      }
+  const rawAppts = data.appointments || [];
+  // Extract private cloud-synced Quick Notes & SMS config record cleanly
+  const sysRow = rawAppts.find((a) => a.patient_phone === SYSTEM_NOTES_PHONE);
+  if (sysRow) {
+    state.notesRecordId = sysRow.id;
+    if (Array.isArray(sysRow.prescription?.notes)) {
+      state.doctorNotes = sysRow.prescription.notes;
+      localStorage.setItem('dr_rasel_notes_cache', JSON.stringify(state.doctorNotes));
+    }
+    if (sysRow.prescription?.sms_cfg) {
+      state.smsConfig = { ...state.smsConfig, ...sysRow.prescription.sms_cfg };
+      localStorage.setItem('dr_rasel_sms_cfg', JSON.stringify(state.smsConfig));
     }
   }
+
+  state.appointments = rawAppts.filter((a) => a.patient_phone !== SYSTEM_NOTES_PHONE);
+  state.transactions = data.transactions || [];
+  state.dateSummary = (data.date_summary || []).filter(
+    (d) => d.appointment_date !== SYSTEM_NOTES_DATE && Number(d.total_count) > 0
+  );
+  state.services = data.services || [];
+  state.chambers = sanitizeSingleChamber(data.chambers);
+  if (data.clinic_state) {
+    const cs = data.clinic_state;
+    const cleanedBn = cleanSingleChamberNotice(cs.notice_bn, 'bn');
+    const cleanedEn = cleanSingleChamberNotice(cs.notice_en, 'en');
+    if (cs.active_chamber_id !== PRIMARY_CHAMBER_ID || cleanedBn !== cs.notice_bn) {
+      await sb.rpc('admin_update_clinic_state', {
+        p_pass: state.adminPass,
+        p_data: {
+          active_chamber_id: PRIMARY_CHAMBER_ID,
+          notice_bn: cleanedBn,
+          notice_en: cleanedEn
+        }
+      });
+    }
+    state.clinicState = {
+      ...cs,
+      active_chamber_id: PRIMARY_CHAMBER_ID,
+      notice_bn: cleanedBn,
+      notice_en: cleanedEn
+    };
+  }
+  if (data.twilio) state.twilio = data.twilio;
+
+  renderZenHome();
+  renderDoctorNotes();
+  renderAdminFinance();
+  renderAdminSettings();
 }
 
-function renderAdminTopStrip() {
+async function persistNotesAndSmsToCloud() {
+  localStorage.setItem('dr_rasel_notes_cache', JSON.stringify(state.doctorNotes));
+  localStorage.setItem('dr_rasel_sms_cfg', JSON.stringify(state.smsConfig));
+  if (!state.adminPass) return;
+
+  const { data } = await sb.rpc('admin_upsert_appointment', {
+    p_pass: state.adminPass,
+    p_data: {
+      id: state.notesRecordId || null,
+      patient_name: 'Doctor Notes Vault',
+      patient_phone: SYSTEM_NOTES_PHONE,
+      chamber_id: 'islam-dental',
+      service_name: 'system',
+      appointment_date: SYSTEM_NOTES_DATE,
+      appointment_time: '23:59',
+      status: 'cancelled',
+      total_fee: 0,
+      paid_amount: 0,
+      skip_auto_tx: true,
+      prescription: {
+        notes: state.doctorNotes,
+        sms_cfg: state.smsConfig
+      }
+    }
+  });
+  if (data?.id) state.notesRecordId = data.id;
+}
+
+/* ==================== ZEN HOME: COUNTER, VISUAL SLOTS & MINIMAL LIST ==================== */
+function renderZenHome() {
   const cs = state.clinicState;
-  $('adminCurrentSerialVal').textContent = '#' + String(cs.current_serial || 1).padStart(2, '0');
-  $('adminActiveChamber').value = cs.active_chamber_id || 'islam-dental';
+  const focus = state.focusDate || todayIso();
+  const activeCh = cs.active_chamber_id || 'islam-dental';
+
+  $('adminActiveChamber').value = activeCh;
   $('adminQueueStatus').value = cs.queue_status || 'open';
-  $('quickAutoCallToggle').checked = Boolean(cs.auto_call_enabled);
+  $('adminCurrentSerialVal').textContent =
+    '#' + toBnDigits(String(cs.current_serial || 1).padStart(2, '0'), 'bn');
+  $('zenFocusDate').value = focus;
+
+  // Focus day appointments count (at the very top!)
+  const focusAppts = state.appointments.filter(
+    (a) => a.appointment_date === focus && a.status !== 'cancelled'
+  );
+  const confirmedFocus = focusAppts.filter(
+    (a) => a.call_status === 'confirmed_press_1' || a.status === 'confirmed'
+  ).length;
+
+  $('zenTodayCount').textContent = toBnDigits(focusAppts.length, 'bn');
+  $('zenConfirmedPill').textContent = `✓ ${toBnDigits(confirmedFocus, 'bn')}`;
+
+  // Visual Free vs Booked Time Slots right on the Front Screen!
+  const slotMap = new Map();
+  focusAppts.forEach((a) => slotMap.set(a.appointment_time, a));
+
+  const isToday = focus === todayIso();
+  $('zenSlotsTitle').textContent = `${isToday ? 'আজকের সময়' : focus} • ইসলাম ডেন্টাল পয়েন্ট`;
+
+  let freeCount = 0;
+  let bookedCount = 0;
+
+  $('homeSlotBoard').innerHTML = TIME_SLOTS.map((slot) => {
+    const booked = slotMap.get(slot.value);
+    if (booked) {
+      bookedCount++;
+      const firstName = booked.patient_name.split(' ')[0];
+      const check =
+        booked.call_status === 'confirmed_press_1' || booked.status === 'confirmed' ? '✓' : '•';
+      return `
+        <button type="button" class="z-slot z-slot-booked" data-open-appt="${booked.id}" title="${escapeHtml(booked.patient_name)} (${escapeHtml(booked.service_name)})">
+          <div class="zs-time"><span>${slot.shortBn}</span><span>#${toBnDigits(booked.serial_no, 'bn')}</span></div>
+          <div class="zs-sub">${check} ${escapeHtml(firstName)}</div>
+        </button>`;
+    }
+    freeCount++;
+    return `
+      <button type="button" class="z-slot z-slot-free" data-book-slot="${slot.value}" title="এই ফাঁকা সময়ে অ্যাপয়েন্টমেন্ট যোগ করুন">
+        <div class="zs-time"><span>${slot.shortBn}</span><span style="color:#0091F2;">+</span></div>
+        <div class="zs-sub">● ফাঁকা</div>
+      </button>`;
+  }).join('');
+
+  $('zenFreeSlotsCount').textContent = `(${toBnDigits(freeCount, 'bn')})`;
+  $('zenBookedSlotsCount').textContent = `(${toBnDigits(bookedCount, 'bn')})`;
+
+  // Tap free slot -> open Add Appointment modal with that exact slot selected!
+  $('homeSlotBoard').querySelectorAll('[data-book-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      openApptEditModal(null, {
+        date: focus,
+        chamberId: activeCh,
+        time: btn.dataset.bookSlot
+      });
+    });
+  });
+
+  // Tap booked slot -> open that patient's edit modal!
+  $('homeSlotBoard').querySelectorAll('[data-open-appt]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const appt = state.appointments.find((x) => x.id === btn.dataset.openAppt);
+      if (appt) openApptEditModal(appt);
+    });
+  });
+
+  renderZenPatientList();
 }
 
-function getCallBadgeHtml(a) {
-  if (a.call_status === 'confirmed_press_1') {
-    return `<span class="badge badge-approved">✓ আসবো — Approved (১ চেপেছেন)</span>`;
-  }
-  if (a.call_status === 'declined_press_2') {
-    return `<span class="badge badge-declined">✕ আসবেন না / রিশিডিউল (২ চেপেছেন)</span>`;
-  }
-  if (a.call_status === 'calling') {
-    return `<span class="badge badge-pending">📞 কল চলছে...</span>`;
-  }
-  if (a.call_status === 'no_answer') {
-    return `<span class="badge badge-neutral">কল রিসিভ করেননি</span>`;
-  }
-  if (a.status === 'confirmed') {
-    return `<span class="badge badge-approved">✓ আসবো (Approved)</span>`;
-  }
-  return `<span class="badge badge-neutral">কল যায়নি</span>`;
-}
-
-function renderAdminAppointments() {
+function renderZenPatientList() {
+  const focus = state.focusDate || todayIso();
   const today = todayIso();
   const q = state.searchQuery.toLowerCase();
 
-  const filtered = state.appointments.filter((a) => {
+  const list = state.appointments.filter((a) => {
     if (q) {
       const hay = `${a.patient_name} ${a.patient_phone} ${a.service_name}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     const due = Number(a.total_fee || 0) - Number(a.paid_amount || 0);
-    if (state.selectedAdminDate && state.apptFilter === 'bydate') {
-      return a.appointment_date === state.selectedAdminDate;
-    }
-    if (state.apptFilter === 'today') return a.appointment_date === today;
-    if (state.apptFilter === 'upcoming') return a.appointment_date > today;
-    if (state.apptFilter === 'approved')
-      return a.call_status === 'confirmed_press_1' || a.status === 'confirmed';
-    if (state.apptFilter === 'nextvisit') return Boolean(a.next_visit_date);
-    if (state.apptFilter === 'due') return due > 0;
+    if (state.apptFilter === 'focus') return a.appointment_date === focus;
+    if (state.apptFilter === 'upcoming') return a.appointment_date > today && a.status !== 'cancelled';
+    if (state.apptFilter === 'due') return due > 0 && a.status !== 'cancelled';
     return true;
   });
 
   const wrap = $('adminAppointmentsList');
-  if (!filtered.length) {
-    wrap.innerHTML = `<div class="admin-card"><p class="muted-sm" style="margin:0;">এই ফিল্টারে কোনো রোগীর অ্যাপয়েন্টমেন্ট নেই।</p></div>`;
+  if (!list.length) {
+    wrap.innerHTML = `<div class="muted-sm" style="padding:1rem 0.4rem;text-align:center;margin:0;">কোনো অ্যাপয়েন্টমেন্ট নেই</div>`;
     return;
   }
 
-  wrap.innerHTML = filtered
+  wrap.innerHTML = list
     .map((a) => {
       const due = Math.max(0, Number(a.total_fee || 0) - Number(a.paid_amount || 0));
-      const chName =
-        state.chambers.find((c) => c.id === a.chamber_id)?.name_bn || a.chamber_id;
-      const highlightCls =
-        a.call_status === 'confirmed_press_1' || a.status === 'confirmed'
-          ? 'approved-highlight'
-          : a.call_status === 'declined_press_2'
-            ? 'declined-highlight'
-            : '';
-
-      const cleanDigits = String(a.patient_phone || '').replace(/\D/g, '');
-      const waPhone = cleanDigits.startsWith('88') ? cleanDigits : `88${cleanDigits}`;
-      const waReminder = encodeURIComponent(
-        `আসসালামু আলাইকুম ${a.patient_name}, ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)-এর চেম্বার (${chName}) থেকে জানানো যাচ্ছে আপনার অ্যাপয়েন্টমেন্ট ${a.appointment_date} তারিখ ${formatTimeSlot(a.appointment_time, 'bn')} (সিরিয়াল #${a.serial_no})।`
-      );
+      const isConfirmed = a.call_status === 'confirmed_press_1' || a.status === 'confirmed';
+      const statusDot =
+        a.call_status === 'confirmed_press_1'
+          ? '<span class="z-pill z-pill-ok" title="কলে ১ চেপে কনফার্ম করেছেন">✓ ১</span>'
+          : isConfirmed
+            ? '<span class="z-pill z-pill-ok">✓</span>'
+            : a.call_status === 'declined_press_2'
+              ? '<span class="z-pill" style="background:#FEE2E2;color:#DC2626;">✕ ২</span>'
+              : '';
 
       return `
-        <div class="appt-row-card ${highlightCls}">
-          <div class="appt-serial-badge">#${toBnDigits(a.serial_no, 'bn')}</div>
-          <div class="appt-main">
-            <h4>${escapeHtml(a.patient_name)} ${a.patient_age ? `<small style="font-weight:400;color:#52615B;">(${toBnDigits(a.patient_age, 'bn')} বছর)</small>` : ''}</h4>
-            <div class="appt-sub">
-              <span>📱 <a href="tel:${escapeHtml(a.patient_phone)}">${escapeHtml(a.patient_phone)}</a></span>
-              <span>📅 ${escapeHtml(a.appointment_date)} • ${escapeHtml(formatTimeSlot(a.appointment_time, 'bn'))}</span>
-              <span>🏥 ${escapeHtml(chName)}</span>
+        <div class="zen-p-row ${isConfirmed ? 'is-confirmed' : ''}">
+          <div class="zen-p-left">
+            <div class="zen-p-serial">#${toBnDigits(a.serial_no, 'bn')}</div>
+            <div class="zen-p-info">
+              <h4>
+                <span>${escapeHtml(a.patient_name)}</span>
+                ${statusDot}
+              </h4>
+              <div class="zen-p-meta">
+                <span>🕔 ${escapeHtml(shortTimeSlot(a.appointment_time, 'bn'))}</span>
+                ${state.apptFilter !== 'focus' ? `<span>📅 ${escapeHtml(a.appointment_date)}</span>` : ''}
+                <span>🦷 ${escapeHtml(a.service_name)}</span>
+                <span style="color:${due > 0 ? '#D97706' : '#059669'};font-weight:700;">
+                  ${formatBdt(a.paid_amount, 'bn')}/${formatBdt(a.total_fee, 'bn')}
+                </span>
+                ${a.next_visit_date ? `<span style="color:#0055CC;font-weight:600;">🔁 ${escapeHtml(a.next_visit_date)}</span>` : ''}
+              </div>
             </div>
-            <div class="appt-sub">
-              <span>🦷 <b>${escapeHtml(a.service_name)}</b></span>
-              ${a.next_visit_date ? `<span style="color:#0B392E;font-weight:700;">🔁 আবার আসবে: ${escapeHtml(a.next_visit_date)} ${a.next_visit_note ? `(${escapeHtml(a.next_visit_note)})` : ''}</span>` : ''}
-            </div>
           </div>
 
-          <div class="appt-finance-col">
-            <div>মোট বিল: <b>${formatBdt(a.total_fee, 'bn')}</b></div>
-            <div class="paid-tag">জমা দিলো: ${formatBdt(a.paid_amount, 'bn')}</div>
-            <div class="${due > 0 ? 'due-tag' : 'muted-sm'}">বাকি: ${formatBdt(due, 'bn')}</div>
-          </div>
-
-          <div class="status-stack">
-            ${getCallBadgeHtml(a)}
-            ${a.call_log_note ? `<small style="font-size:0.74rem;color:#52615B;">${escapeHtml(a.call_log_note)}</small>` : ''}
-          </div>
-
-          <div class="appt-actions">
-            <button type="button" class="act-btn act-call" data-call-id="${a.id}">📞 কল দিন</button>
-            <button type="button" class="act-btn" data-clin-id="${a.id}">🦷 চার্ট ও Rx</button>
-            <button type="button" class="act-btn" data-edit-id="${a.id}">✎ পেমেন্ট/ডেট</button>
-            <a href="https://wa.me/${waPhone}?text=${waReminder}" target="_blank" rel="noopener" class="act-btn">💬 WA</a>
+          <div class="zen-p-actions">
+            <button type="button" class="z-act z-act-call" data-call-id="${a.id}" title="অটো রিমাইন্ডার কল">📞</button>
+            <button type="button" class="z-act" data-sms-id="${a.id}" title="কনফার্মেশন SMS পাঠান">📩</button>
+            <button type="button" class="z-act" data-clin-id="${a.id}" title="৩২ দাঁতের চার্ট ও প্রেসক্রিপশন">🦷</button>
+            <button type="button" class="z-act" data-edit-id="${a.id}" title="এডিট ও পেমেন্ট">✎</button>
           </div>
         </div>`;
     })
@@ -902,10 +934,29 @@ function renderAdminAppointments() {
     });
   });
 
-  wrap.querySelectorAll('[data-edit-id]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const appt = state.appointments.find((x) => x.id === btn.dataset.editId);
-      if (appt) openApptEditModal(appt);
+  wrap.querySelectorAll('[data-sms-id]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const appt = state.appointments.find((x) => x.id === btn.dataset.smsId);
+      if (!appt) return;
+      const res = await sendBookingSms({
+        phone: appt.patient_phone,
+        patientName: appt.patient_name,
+        chamberId: appt.chamber_id,
+        date: appt.appointment_date,
+        time: appt.appointment_time,
+        serialNo: appt.serial_no
+      });
+      if (res?.configured && res?.ok) {
+        showToast(`📩 ${appt.patient_name}-এর মোবাইলে SMS পাঠানো হয়েছে!`);
+      } else {
+        // Fallback: open native phone SMS composer prefilled OR show ready message
+        const body = encodeURIComponent(res?.message || '');
+        if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
+          window.location.href = `sms:${appt.patient_phone}?body=${body}`;
+        } else {
+          showToast('📩 SMS টেক্সট প্রস্তুত — সেটিংসে API Key বসালেই ১ ক্লিকে সরাসরি সিমে যাবে!');
+        }
+      }
     });
   });
 
@@ -915,101 +966,294 @@ function renderAdminAppointments() {
       if (appt) openClinicalModal(appt);
     });
   });
+
+  wrap.querySelectorAll('[data-edit-id]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const appt = state.appointments.find((x) => x.id === btn.dataset.editId);
+      if (appt) openApptEditModal(appt);
+    });
+  });
 }
 
-/* ==================== FINANCIAL ANALYTICS (DAILY / WEEKLY / MONTHLY) ==================== */
+/* ==================== SEARCHABLE QUICK NOTES ==================== */
+function renderDoctorNotes() {
+  const q = state.noteSearch.toLowerCase();
+  const sorted = [...state.doctorNotes].sort((a, b) => {
+    if (Boolean(b.pinned) !== Boolean(a.pinned)) return b.pinned ? 1 : -1;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+
+  const filtered = q ? sorted.filter((n) => n.text.toLowerCase().includes(q)) : sorted;
+  $('notesCountBadge').textContent = toBnDigits(state.doctorNotes.length, 'bn');
+
+  const wrap = $('doctorNotesList');
+  if (!filtered.length) {
+    wrap.innerHTML = `<div class="muted-sm" style="margin:0;text-align:center;padding:0.8rem 0;">${q ? 'কোনো নোট মেলেনি' : 'ছোট নোট লিখে রাখুন'}</div>`;
+    return;
+  }
+
+  wrap.innerHTML = filtered
+    .map(
+      (n) => `
+      <div class="zen-note-item ${n.pinned ? 'pinned' : ''}">
+        <div>
+          <p>${escapeHtml(n.text)}</p>
+          <small>${escapeHtml(n.dateLabel || '')}</small>
+        </div>
+        <div class="zen-note-btns">
+          <button type="button" class="zn-btn" data-pin-note="${n.id}" title="পিন করুন">${n.pinned ? '📌' : '📍'}</button>
+          <button type="button" class="zn-btn" data-del-note="${n.id}" title="মুছুন">✕</button>
+        </div>
+      </div>`
+    )
+    .join('');
+
+  wrap.querySelectorAll('[data-pin-note]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const target = state.doctorNotes.find((x) => x.id === btn.dataset.pinNote);
+      if (target) {
+        target.pinned = !target.pinned;
+        renderDoctorNotes();
+        await persistNotesAndSmsToCloud();
+      }
+    });
+  });
+
+  wrap.querySelectorAll('[data-del-note]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      state.doctorNotes = state.doctorNotes.filter((x) => x.id !== btn.dataset.delNote);
+      renderDoctorNotes();
+      await persistNotesAndSmsToCloud();
+    });
+  });
+}
+
+/* ==================== DOCTOR ADD/EDIT MODAL WITH LIVE FREE/BOOKED SLOTS ==================== */
+async function refreshModalBookedSlots() {
+  const dt = $('edDate').value || todayIso();
+  const ch = $('edChamber').value || 'islam-dental';
+  const { data } = await sb.rpc('get_booked_slots', { p_date: dt, p_chamber_id: ch });
+  const set = new Set(Array.isArray(data) ? data : []);
+  // If editing an existing appointment on the same date/chamber, keep its own current slot selectable
+  if ($('edApptId').value && state.editingOriginalSlot) {
+    set.delete(state.editingOriginalSlot);
+  }
+  state.modalBookedSlots = set;
+  renderModalSlotGrid();
+}
+
+function renderModalSlotGrid() {
+  let cur = $('edTime').value || '17:30';
+  if (state.modalBookedSlots.has(cur)) {
+    const free = TIME_SLOTS.find((s) => !state.modalBookedSlots.has(s.value));
+    cur = free ? free.value : cur;
+    $('edTime').value = cur;
+  }
+
+  $('edTimeSlotGrid').innerHTML = TIME_SLOTS.map((s) => {
+    const isBooked = state.modalBookedSlots.has(s.value);
+    const isActive = !isBooked && s.value === cur;
+    return `<button type="button" class="slot-chip ${isActive ? 'active' : ''} ${isBooked ? 'slot-booked' : ''}" data-ed-slot="${s.value}" ${isBooked ? 'disabled' : ''}>
+      <span>${s.shortBn}</span>
+      <small style="font-size:0.64rem;color:${isBooked ? '#DC2626' : isActive ? '#E0F2FE' : '#059669'};">${isBooked ? 'বুকড' : 'ফাঁকা'}</small>
+    </button>`;
+  }).join('');
+
+  $('edTimeSlotGrid').querySelectorAll('[data-ed-slot]:not([disabled])').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      $('edTime').value = btn.dataset.edSlot;
+      renderModalSlotGrid();
+    });
+  });
+}
+
+async function openApptEditModal(appt = null, preset = {}) {
+  $('edServicesDatalist').innerHTML = state.services
+    .map((s) => `<option value="${escapeHtml(s.title_bn)}"></option>`)
+    .join('');
+
+  if (appt) {
+    $('apptModalTitle').textContent = `${appt.patient_name} (#${toBnDigits(appt.serial_no, 'bn')})`;
+    $('edApptId').value = appt.id;
+    $('edName').value = appt.patient_name || '';
+    $('edPhone').value = appt.patient_phone || '';
+    $('edAge').value = appt.patient_age || '';
+    $('edChamber').value = appt.chamber_id || 'islam-dental';
+    $('edDate').value = appt.appointment_date || todayIso();
+    $('edTime').value = appt.appointment_time || '17:30';
+    state.editingOriginalSlot = appt.appointment_time || '';
+    $('edService').value = appt.service_name || '';
+    $('edStatus').value = appt.status || 'confirmed';
+    $('edTotalFee').value = Number(appt.total_fee || 0);
+    $('edPaidAmount').value = Number(appt.paid_amount || 0);
+    $('edNextDate').value = appt.next_visit_date || '';
+    $('edNextNote').value = appt.next_visit_note || '';
+    $('edNotes').value = appt.notes || '';
+    $('edSendSmsCheck').checked = false;
+    $('edDeleteBtn').classList.remove('hidden');
+  } else {
+    $('apptModalTitle').textContent = '+ নতুন অ্যাপয়েন্টমেন্ট';
+    $('adminApptForm').reset();
+    $('edApptId').value = '';
+    $('edChamber').value = preset.chamberId || state.clinicState.active_chamber_id || 'islam-dental';
+    $('edDate').value = preset.date || state.focusDate || todayIso();
+    $('edTime').value = preset.time || '17:00';
+    state.editingOriginalSlot = '';
+    $('edService').value = state.services[0]?.title_bn || 'কনসালটেশন';
+    $('edStatus').value = 'confirmed';
+    $('edTotalFee').value = 500;
+    $('edPaidAmount').value = 0;
+    $('edSendSmsCheck').checked = true;
+    $('edDeleteBtn').classList.add('hidden');
+  }
+
+  syncDueCalc();
+  $('apptEditModal').classList.remove('hidden');
+  await refreshModalBookedSlots();
+}
+
+function syncDueCalc() {
+  const tot = Number($('edTotalFee').value || 0);
+  const paid = Number($('edPaidAmount').value || 0);
+  $('edDueDisplay').value = formatBdt(Math.max(0, tot - paid), 'bn');
+}
+
+/* ==================== WEEKLY / MONTHLY / YEARLY INCOME & EXPENSE GRAPH ==================== */
 function renderAdminFinance() {
   const today = todayIso();
   const now = new Date(today + 'T00:00:00');
-  const period = state.financePeriod;
+  const period = state.financePeriod; // 'weekly' | 'monthly' | 'yearly'
+  const curYear = today.slice(0, 4);
+  const curMonth = today.slice(0, 7);
 
   const inRange = (dStr) => {
     if (!dStr) return false;
-    if (period === 'all') return true;
-    if (period === 'daily') return dStr === today;
+    if (period === 'yearly') return dStr.startsWith(curYear);
+    if (period === 'monthly') return dStr.startsWith(curMonth);
     const dt = new Date(dStr + 'T00:00:00');
     const diffDays = (now - dt) / 86400000;
-    if (period === 'weekly') return diffDays >= -1 && diffDays <= 7;
-    if (period === 'monthly') return dStr.slice(0, 7) === today.slice(0, 7);
-    return true;
+    return diffDays >= -1 && diffDays <= 6;
   };
 
   const txs = state.transactions.filter((t) => inRange(t.tx_date));
-  const income = txs
-    .filter((t) => t.tx_type === 'income')
-    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
-  const expense = txs
-    .filter((t) => t.tx_type === 'expense')
-    .reduce((sum, t) => sum + Number(t.amount || 0), 0);
+  const income = txs.filter((t) => t.tx_type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0);
+  const expense = txs.filter((t) => t.tx_type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0);
   const net = income - expense;
-
   const totalDue = state.appointments
     .filter((a) => a.status !== 'cancelled')
-    .reduce((sum, a) => sum + Math.max(0, Number(a.total_fee || 0) - Number(a.paid_amount || 0)), 0);
-
-  const apptsInPeriod = state.appointments.filter((a) => inRange(a.appointment_date));
-  const approvedCount = apptsInPeriod.filter(
-    (a) => a.call_status === 'confirmed_press_1' || a.status === 'confirmed'
-  ).length;
+    .reduce((s, a) => s + Math.max(0, Number(a.total_fee || 0) - Number(a.paid_amount || 0)), 0);
 
   $('financeKpiGrid').innerHTML = `
-    <div class="kpi-card kpi-income">
-      <small>মোট আয় — কত টাকা আসলো</small>
-      <strong>${formatBdt(income, 'bn')}</strong>
-    </div>
-    <div class="kpi-card kpi-expense">
-      <small>মোট খরচ — কত টাকা গেলো</small>
-      <strong>${formatBdt(expense, 'bn')}</strong>
-    </div>
-    <div class="kpi-card">
-      <small>নিট প্রফিট / উদ্বৃত্ত</small>
-      <strong>${formatBdt(net, 'bn')}</strong>
-    </div>
-    <div class="kpi-card kpi-due">
-      <small>রোগীদের কাছে মোট বকেয়া</small>
-      <strong>${formatBdt(totalDue, 'bn')}</strong>
-    </div>
-    <div class="kpi-card">
-      <small>বুকিং ও কনফার্মড (১ চাপা)</small>
-      <strong>${toBnDigits(apptsInPeriod.length, 'bn')} জন (${toBnDigits(approvedCount, 'bn')} Approved)</strong>
-    </div>
+    <div class="zen-kpi kpi-inc"><small>আয় (+)</small><strong>${formatBdt(income, 'bn')}</strong></div>
+    <div class="zen-kpi kpi-exp"><small>ব্যয় (−)</small><strong>${formatBdt(expense, 'bn')}</strong></div>
+    <div class="zen-kpi kpi-net"><small>নিট উদ্বৃত্ত</small><strong>${formatBdt(net, 'bn')}</strong></div>
+    <div class="zen-kpi kpi-due"><small>মোট বকেয়া</small><strong>${formatBdt(totalDue, 'bn')}</strong></div>
   `;
 
-  // Build 7-Day SVG Bar Chart
-  const days = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 86400000);
-    const iso = d.toISOString().slice(0, 10);
-    const inc = state.transactions
-      .filter((t) => t.tx_date === iso && t.tx_type === 'income')
-      .reduce((s, t) => s + Number(t.amount || 0), 0);
-    const exp = state.transactions
-      .filter((t) => t.tx_date === iso && t.tx_type === 'expense')
-      .reduce((s, t) => s + Number(t.amount || 0), 0);
-    days.push({ label: iso.slice(5), inc, exp });
+  // Build Chart Buckets for Weekly (7 days), Monthly (5 week-buckets), or Yearly (12 months)
+  let buckets = [];
+  if (period === 'weekly') {
+    $('financeChartTitle').textContent = 'সাপ্তাহিক আয় ও ব্যয় (৭ দিন)';
+    for (let i = 6; i >= 0; i--) {
+      const iso = shiftIsoDate(today, -i);
+      const inc = state.transactions
+        .filter((t) => t.tx_date === iso && t.tx_type === 'income')
+        .reduce((s, t) => s + Number(t.amount || 0), 0);
+      const exp = state.transactions
+        .filter((t) => t.tx_date === iso && t.tx_type === 'expense')
+        .reduce((s, t) => s + Number(t.amount || 0), 0);
+      buckets.push({ label: toBnDigits(iso.slice(5), 'bn'), inc, exp });
+    }
+  } else if (period === 'monthly') {
+    $('financeChartTitle').textContent = `মাসিক আয় ও ব্যয় (${MONTHS_BN[Number(today.slice(5, 7)) - 1]})`;
+    const ranges = [
+      { label: '১–৭', min: 1, max: 7 },
+      { label: '৮–১৪', min: 8, max: 14 },
+      { label: '১৫–২১', min: 15, max: 21 },
+      { label: '২২–২৮', min: 22, max: 28 },
+      { label: '২৯–৩১', min: 29, max: 31 }
+    ];
+    buckets = ranges.map((r) => {
+      const sub = state.transactions.filter((t) => {
+        if (!t.tx_date?.startsWith(curMonth)) return false;
+        const day = Number(t.tx_date.slice(8, 10));
+        return day >= r.min && day <= r.max;
+      });
+      return {
+        label: r.label,
+        inc: sub.filter((t) => t.tx_type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0),
+        exp: sub.filter((t) => t.tx_type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0)
+      };
+    });
+  } else {
+    $('financeChartTitle').textContent = `বাৎসরিক আয় ও ব্যয় (${toBnDigits(curYear, 'bn')})`;
+    buckets = MONTHS_BN.map((mName, idx) => {
+      const prefix = `${curYear}-${String(idx + 1).padStart(2, '0')}`;
+      const sub = state.transactions.filter((t) => t.tx_date?.startsWith(prefix));
+      return {
+        label: mName,
+        inc: sub.filter((t) => t.tx_type === 'income').reduce((s, t) => s + Number(t.amount || 0), 0),
+        exp: sub.filter((t) => t.tx_type === 'expense').reduce((s, t) => s + Number(t.amount || 0), 0)
+      };
+    });
   }
-  const maxVal = Math.max(1000, ...days.flatMap((d) => [d.inc, d.exp]));
+
+  const maxVal = Math.max(1000, ...buckets.flatMap((b) => [b.inc, b.exp]));
+  const W = 680;
+  const H = 240;
+  const baseY = 198;
+  const chartH = 156;
+  const stepX = (W - 70) / buckets.length;
+  const barW = Math.min(20, Math.max(10, stepX * 0.26));
+
+  const ptsInc = buckets.map((b, i) => ({
+    x: Math.round(46 + i * stepX + stepX * 0.35),
+    y: Math.round(baseY - (b.inc / maxVal) * chartH)
+  }));
+  const smoothLine = ptsInc
+    .map((p, i) => (i === 0 ? `M ${p.x} ${p.y}` : `L ${p.x} ${p.y}`))
+    .join(' ');
+  const areaPath = `${smoothLine} L ${ptsInc[ptsInc.length - 1].x} ${baseY} L ${ptsInc[0].x} ${baseY} Z`;
 
   $('financeChartBox').innerHTML = `
-    <svg viewBox="0 0 560 220" xmlns="http://www.w3.org/2000/svg">
-      <line x1="30" y1="185" x2="540" y2="185" stroke="#CBD5E1" stroke-width="1"/>
-      ${days
-        .map((d, idx) => {
-          const x = 52 + idx * 70;
-          const incH = Math.round((d.inc / maxVal) * 145);
-          const expH = Math.round((d.exp / maxVal) * 145);
+    <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="incAreaGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#0091F2" stop-opacity="0.22"/>
+          <stop offset="100%" stop-color="#0091F2" stop-opacity="0.0"/>
+        </linearGradient>
+        <linearGradient id="incBarGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#24A8FF"/>
+          <stop offset="100%" stop-color="#0062D6"/>
+        </linearGradient>
+        <linearGradient id="expBarGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#FB7185"/>
+          <stop offset="100%" stop-color="#E11D48"/>
+        </linearGradient>
+      </defs>
+      ${[0.25, 0.5, 0.75, 1]
+        .map((r) => {
+          const y = Math.round(baseY - chartH * r);
+          return `<line x1="34" y1="${y}" x2="${W - 20}" y2="${y}" stroke="#E6EEF8" stroke-dasharray="4 4"/>`;
+        })
+        .join('')}
+      <line x1="34" y1="${baseY}" x2="${W - 20}" y2="${baseY}" stroke="#CFDDF2" stroke-width="1.5"/>
+      <path d="${areaPath}" fill="url(#incAreaGrad)"/>
+      <path d="${smoothLine}" fill="none" stroke="#0091F2" stroke-width="2.2" stroke-linecap="round" opacity="0.65"/>
+      ${buckets
+        .map((b, i) => {
+          const cx = Math.round(46 + i * stepX + stepX * 0.35);
+          const incH = Math.max(3, Math.round((b.inc / maxVal) * chartH));
+          const expH = Math.max(3, Math.round((b.exp / maxVal) * chartH));
           return `
             <g>
-              <rect x="${x}" y="${185 - incH}" width="20" height="${Math.max(2, incH)}" rx="4" fill="#0C7A53"/>
-              <rect x="${x + 24}" y="${185 - expH}" width="20" height="${Math.max(2, expH)}" rx="4" fill="#DC2626"/>
-              <text x="${x + 22}" y="204" text-anchor="middle" font-size="11" fill="#52615B">${d.label}</text>
+              <title>${b.label} — আয়: ${formatBdt(b.inc, 'bn')} | ব্যয়: ${formatBdt(b.exp, 'bn')}</title>
+              <rect class="chart-bar-anim" style="animation-delay:${i * 35}ms" x="${cx - barW - 2}" y="${baseY - incH}" width="${barW}" height="${incH}" rx="5" fill="url(#incBarGrad)"/>
+              <rect class="chart-bar-anim" style="animation-delay:${i * 35 + 25}ms" x="${cx + 2}" y="${baseY - expH}" width="${barW}" height="${expH}" rx="5" fill="url(#expBarGrad)"/>
+              <text x="${cx}" y="${baseY + 20}" text-anchor="middle" font-size="11.5" font-weight="600" fill="#5C6479">${b.label}</text>
             </g>`;
         })
         .join('')}
-      <rect x="360" y="10" width="12" height="12" rx="3" fill="#0C7A53"/>
-      <text x="377" y="20" font-size="12" fill="#121A17">আয় (আসলো)</text>
-      <rect x="455" y="10" width="12" height="12" rx="3" fill="#DC2626"/>
-      <text x="472" y="20" font-size="12" fill="#121A17">খরচ (গেলো)</text>
     </svg>`;
 
   if (!$('txDate').value) $('txDate').value = today;
@@ -1017,26 +1261,19 @@ function renderAdminFinance() {
   $('transactionsTableWrap').innerHTML = `
     <table class="clean-table">
       <thead>
-        <tr>
-          <th>তারিখ</th>
-          <th>ধরন</th>
-          <th>খাত / ক্যাটাগরি</th>
-          <th>বিবরণ</th>
-          <th>পরিমাণ</th>
-          <th></th>
-        </tr>
+        <tr><th>তারিখ</th><th>ধরন</th><th>খাত</th><th>পরিমাণ</th><th></th></tr>
       </thead>
       <tbody>
         ${txs
+          .slice(0, 40)
           .map(
             (t) => `
           <tr>
             <td>${escapeHtml(t.tx_date)}</td>
-            <td><span class="badge ${t.tx_type === 'income' ? 'badge-approved' : 'badge-declined'}">${t.tx_type === 'income' ? 'আয় (+)' : 'খরচ (−)'}</span></td>
-            <td><b>${escapeHtml(t.category)}</b></td>
-            <td>${escapeHtml([t.patient_name, t.note].filter(Boolean).join(' — '))}</td>
-            <td style="font-weight:700;color:${t.tx_type === 'income' ? '#0C7A53' : '#B91C1C'};">${formatBdt(t.amount, 'bn')}</td>
-            <td><button type="button" class="act-btn" data-del-tx="${t.id}">মুছুন</button></td>
+            <td><span class="z-pill ${t.tx_type === 'income' ? 'z-pill-ok' : ''}" style="${t.tx_type === 'expense' ? 'background:#FEE2E2;color:#DC2626;' : ''}">${t.tx_type === 'income' ? '+' : '−'}</span></td>
+            <td><b>${escapeHtml(t.category)}</b> ${t.note || t.patient_name ? `<small style="color:#5C6479;">(${escapeHtml([t.patient_name, t.note].filter(Boolean).join(' • '))})</small>` : ''}</td>
+            <td style="font-weight:700;color:${t.tx_type === 'income' ? '#0055CC' : '#DC2626'};">${formatBdt(t.amount, 'bn')}</td>
+            <td><button type="button" class="zn-btn" data-del-tx="${t.id}">✕</button></td>
           </tr>`
           )
           .join('')}
@@ -1045,19 +1282,22 @@ function renderAdminFinance() {
 
   $('transactionsTableWrap').querySelectorAll('[data-del-tx]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      await sb.rpc('admin_delete_transaction', {
-        p_pass: state.adminPass,
-        p_id: btn.dataset.delTx
-      });
+      await sb.rpc('admin_delete_transaction', { p_pass: state.adminPass, p_id: btn.dataset.delTx });
       await loadAdminDashboard(true);
-      showToast('হিসাবের এন্ট্রি মুছে ফেলা হয়েছে');
+      showToast('মুছে ফেলা হয়েছে');
     });
   });
 }
 
-/* ==================== IVR CONTROL TAB & LIVE CALL SIMULATOR ==================== */
-function renderAdminIvrTab() {
+/* ==================== SETTINGS TAB: SMS, IVR, PRICING & ARCHIVE ==================== */
+function renderAdminSettings() {
   const cs = state.clinicState;
+  $('smsProvider').value = state.smsConfig.provider || 'bulksmsbd';
+  $('smsSenderId').value = state.smsConfig.senderId || '';
+  $('smsStatusPill').textContent =
+    state.smsConfig.apiKey || SMS_PRESET.apiKey ? '✓ সক্রিয় (Live SMS)' : 'প্রস্তুত (API Key বাকি)';
+
+  $('quickAutoCallToggle').checked = Boolean(cs.auto_call_enabled);
   $('ivrEnabledSelect').value = String(Boolean(cs.auto_call_enabled));
   $('ivrLeadMinutes').value = String(cs.call_lead_minutes || 120);
   $('ivrScriptTextarea').value = cs.ivr_script_bn || '';
@@ -1065,52 +1305,81 @@ function renderAdminIvrTab() {
   $('twSid').value = state.twilio.sid || '';
   $('twFrom').value = state.twilio.from || '';
   $('twWebhook').value = state.twilio.webhook_base || window.location.origin;
-  $('twilioSavedBadge').textContent = state.twilio.configured
-    ? '✓ Twilio টোকেন সংরক্ষিত আছে (আসল কলে প্রস্তুত)'
-    : 'বর্তমানে বিল্ট-ইন বাংলা কল সিমুলেটর সক্রিয় আছে';
+  $('twilioSavedBadge').textContent = state.twilio.configured ? '✓ Twilio সংযুক্ত' : 'সিমুলেটর সক্রিয়';
 
-  const today = todayIso();
-  const todaysList = state.appointments.filter((a) => a.appointment_date === today);
-  const wrap = $('ivrCallQueueList');
-  if (!todaysList.length) {
-    wrap.innerHTML = `<p class="muted-sm">আজকের জন্য কোনো অ্যাপয়েন্টমেন্ট নেই।</p>`;
-    return;
-  }
+  $('adminNoticeBn').value = cs.notice_bn || '';
+  $('adminNoticeEn').value = cs.notice_en || '';
 
-  wrap.innerHTML = todaysList
+  $('adminServicesList').innerHTML = state.services
     .map(
-      (a) => `
-      <div class="appt-row-card ${a.call_status === 'confirmed_press_1' ? 'approved-highlight' : ''}">
-        <div class="appt-serial-badge">#${toBnDigits(a.serial_no, 'bn')}</div>
-        <div class="appt-main">
-          <h4>${escapeHtml(a.patient_name)} — ${escapeHtml(a.patient_phone)}</h4>
-          <div class="appt-sub">সময়: ${escapeHtml(formatTimeSlot(a.appointment_time, 'bn'))} • ${escapeHtml(a.service_name)}</div>
+      (s) => `
+      <div class="admin-sv-item">
+        <div>
+          <strong>${escapeHtml(s.title_bn)}</strong>
+          <span style="color:#0055CC;font-weight:700;margin-left:0.4rem;">${formatBdt(s.price_min, 'bn')}</span>
         </div>
-        <div>${getCallBadgeHtml(a)}</div>
-        <div style="font-size:0.82rem;color:#52615B;">${escapeHtml(a.call_log_note || 'এখনও কল যায়নি')}</div>
-        <div class="appt-actions">
-          <button type="button" class="act-btn act-call" data-sim-call="${a.id}">📞 লাইভ কল দিন</button>
-          ${state.twilio.configured ? `<button type="button" class="act-btn" data-real-call="${a.id}">📡 সিম কল</button>` : ''}
+        <div class="btn-row-wrap">
+          <button type="button" class="zn-btn" data-edit-sv="${s.id}">✎</button>
+          <button type="button" class="zn-btn" data-del-sv="${s.id}">✕</button>
         </div>
       </div>`
     )
     .join('');
 
-  wrap.querySelectorAll('[data-sim-call]').forEach((b) => {
+  $('adminServicesList').querySelectorAll('[data-edit-sv]').forEach((b) => {
     b.addEventListener('click', () => {
-      const appt = state.appointments.find((x) => x.id === b.dataset.simCall);
-      if (appt) initiateIvrForAppointment({ ...appt, useRealTwilio: false });
+      const sv = state.services.find((x) => x.id === b.dataset.editSv);
+      if (!sv) return;
+      $('svId').value = sv.id;
+      $('svTitleBn').value = sv.title_bn;
+      $('svTitleEn').value = sv.title_en;
+      $('svCategory').value = sv.category;
+      $('svPriceMin').value = sv.price_min;
+      $('svPriceMax').value = sv.price_max || '';
+      $('svDescBn').value = sv.desc_bn || '';
     });
   });
 
-  wrap.querySelectorAll('[data-real-call]').forEach((b) => {
+  $('adminServicesList').querySelectorAll('[data-del-sv]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      await sb.rpc('admin_delete_service', { p_pass: state.adminPass, p_id: b.dataset.delSv });
+      await loadAdminDashboard(true);
+      await loadPublicData();
+      showToast('মুছে ফেলা হয়েছে');
+    });
+  });
+
+  // Date archive quick chips (clicking jumps back to Home on that date!)
+  $('adminDateSummaryChips').innerHTML = state.dateSummary
+    .map(
+      (ds) => `
+      <button type="button" class="date-chip-btn" data-jump-date="${ds.appointment_date}">
+        <strong>${escapeHtml(ds.appointment_date)}</strong>
+        <span>${toBnDigits(ds.total_count, 'bn')} জন</span>
+      </button>`
+    )
+    .join('');
+
+  $('adminDateSummaryChips').querySelectorAll('[data-jump-date]').forEach((b) => {
     b.addEventListener('click', () => {
-      const appt = state.appointments.find((x) => x.id === b.dataset.realCall);
-      if (appt) initiateIvrForAppointment({ ...appt, useRealTwilio: true });
+      state.focusDate = b.dataset.jumpDate;
+      state.apptFilter = 'focus';
+      switchZenTab('home');
+      renderZenHome();
     });
   });
 }
 
+function switchZenTab(tabKey) {
+  document.querySelectorAll('.zen-tab').forEach((t) =>
+    t.classList.toggle('active', t.dataset.atab === tabKey)
+  );
+  document.querySelectorAll('.zen-panel').forEach((p) =>
+    p.classList.toggle('active', p.id === `apanel-${tabKey}`)
+  );
+}
+
+/* ==================== IVR CALL SIMULATOR & 32-TEETH CHART ==================== */
 function initiateIvrForAppointment(appt) {
   triggerPatientCall({
     appointment: { ...appt, useRealTwilio: appt.useRealTwilio ?? state.twilio.configured },
@@ -1124,13 +1393,12 @@ function initiateIvrForAppointment(appt) {
   });
 }
 
-function openPhoneSimulatorModal(appt, clinicState) {
+function openPhoneSimulatorModal(appt) {
   state.activeSimAppt = appt;
   $('simPatientTarget').textContent = `${appt.patient_name} (${appt.patient_phone}) • ${formatTimeSlot(appt.appointment_time, 'bn')}`;
-  $('simCallTimer').textContent = 'ইনকামিং কল রিং হচ্ছে...';
-  $('simCallBadge').textContent = 'অটোমেটিক অ্যাপয়েন্টমেন্ট কল';
-  $('simTranscriptBox').textContent =
-    'রোগীর ফোনে কল যাচ্ছে... “রিসিভ করুন” বাটনে ক্লিক করে ১ বা ২ চাপুন।';
+  $('simCallTimer').textContent = 'কল যাচ্ছে...';
+  $('simCallBadge').textContent = 'অটো রিমাইন্ডার কল';
+  $('simTranscriptBox').textContent = '“রিসিভ করুন” চেপে ১ বা ২ চাপুন।';
   $('simRingStage').classList.remove('hidden');
   $('simKeypadStage').classList.add('hidden');
   $('simVoiceWave').classList.remove('speaking');
@@ -1143,13 +1411,11 @@ function playPromptForActiveCall() {
   if (!appt) return;
   const baseScript =
     state.clinicState.ivr_script_bn ||
-    'আসসালামু আলাইকুম। ডাঃ মোঃ মফিজুল ইসলাম রাসেলের চেম্বার থেকে বলছি। আজ আপনার একটি অ্যাপয়েন্টমেন্ট রয়েছে। আপনি আসতে পারলে ১ চাপুন, না পারলে ২ চাপুন।';
-  const fullSpeech = `${appt.patient_name}, ${baseScript} আপনার সময় আজ ${formatTimeSlot(appt.appointment_time, 'bn')}।`;
+    'আসসালামু আলাইকুম। ডাঃ মোঃ মফিজুল ইসলাম রাসেলের চেম্বার থেকে বলছি। আজ আপনার একটি অ্যাপয়েন্টমেন্ট রয়েছে। আসতে পারলে ১ চাপুন, না পারলে ২ চাপুন।';
+  const fullSpeech = `${appt.patient_name}, ${baseScript} আপনার সময় ${formatTimeSlot(appt.appointment_time, 'bn')}।`;
   $('simTranscriptBox').textContent = `🔊 “${fullSpeech}”`;
   $('simVoiceWave').classList.add('speaking');
-  speakBangla(fullSpeech, () => {
-    $('simVoiceWave').classList.remove('speaking');
-  });
+  speakBangla(fullSpeech, () => $('simVoiceWave').classList.remove('speaking'));
 }
 
 async function handleSimulatorDigit(digit) {
@@ -1158,39 +1424,24 @@ async function handleSimulatorDigit(digit) {
   playDtmf(digit);
   stopSpeech();
 
-  if (digit === '0') {
-    playPromptForActiveCall();
-    return;
-  }
-
+  if (digit === '0') return playPromptForActiveCall();
   if (digit === '1' || digit === '2') {
-    await sb.rpc('record_ivr_response', {
-      p_appointment_id: appt.id,
-      p_digit: digit
-    });
-
+    await sb.rpc('record_ivr_response', { p_appointment_id: appt.id, p_digit: digit });
     const confirmSpeech =
       digit === '1'
-        ? 'ধন্যবাদ! আপনি ১ চেপেছেন। আপনার উপস্থিতি ও অ্যাপয়েন্টমেন্ট অ্যাপ্রুভ করা হয়েছে।'
-        : 'ধন্যবাদ। আপনি ২ চেপেছেন। আপনার রিশিডিউল অনুরোধ ড্যাশবোর্ডে নোট করা হয়েছে।';
-
+        ? 'ধন্যবাদ! আপনার উপস্থিতি কনফার্ম করা হয়েছে।'
+        : 'ধন্যবাদ। আপনার রিশিডিউল নোট করা হয়েছে।';
     $('simTranscriptBox').textContent = `✓ ${confirmSpeech}`;
-    $('simCallBadge').textContent =
-      digit === '1' ? '✓ আসবো — Approved!' : '✕ রিশিডিউল অনুরোধ';
+    $('simCallBadge').textContent = digit === '1' ? '✓ আসবো' : '✕ রিশিডিউল';
     $('simVoiceWave').classList.add('speaking');
     speakBangla(confirmSpeech, () => $('simVoiceWave').classList.remove('speaking'));
 
     await loadAdminDashboard(true);
-    showToast(
-      digit === '1'
-        ? `${appt.patient_name} ১ চেপেছেন — ড্যাশবোর্ডে ‘আসবো (Approved)’ হয়েছে!`
-        : `${appt.patient_name} ২ চেপেছেন — রিশিডিউল মার্ক হয়েছে।`
-    );
-
+    showToast(digit === '1' ? `${appt.patient_name} ১ চেপে কনফার্ম করেছেন!` : 'রিশিডিউল মার্ক হয়েছে');
     setTimeout(() => {
       closePhoneSimulator();
-      runNextBatchCall();
-    }, 2400);
+      if (state.batchCallQueue.length) initiateIvrForAppointment(state.batchCallQueue.shift());
+    }, 2200);
   }
 }
 
@@ -1201,98 +1452,18 @@ function closePhoneSimulator() {
   state.activeSimAppt = null;
 }
 
-function runNextBatchCall() {
-  if (!state.batchCallQueue.length) return;
-  const nextAppt = state.batchCallQueue.shift();
-  if (nextAppt) initiateIvrForAppointment(nextAppt);
-}
-
-// Auto-Call Lead-Time Watcher (runs every 45s while Doctor Admin is active)
-setInterval(() => {
-  if (!state.isAdminUnlocked || !state.clinicState.auto_call_enabled) return;
-  if (state.activeSimAppt) return;
-  const today = todayIso();
-  const leadMs = Number(state.clinicState.call_lead_minutes || 120) * 60000;
-  const nowMs = Date.now();
-
-  const dueAppt = state.appointments.find((a) => {
-    if (a.appointment_date !== today || a.status !== 'pending' || a.call_status !== 'not_called') {
-      return false;
-    }
-    if (state.autoCalledIds.has(a.id)) return false;
-    const apptMs = new Date(`${a.appointment_date}T${a.appointment_time || '17:30'}:00`).getTime();
-    const diff = apptMs - nowMs;
-    return diff <= leadMs && diff >= -30 * 60000;
-  });
-
-  if (dueAppt) {
-    state.autoCalledIds.add(dueAppt.id);
-    showToast(`অটো-কল সময় হয়েছে: ${dueAppt.patient_name}-কে কল পাঠানো হচ্ছে...`);
-    initiateIvrForAppointment(dueAppt);
-  }
-}, 45000);
-
-/* ==================== APPOINTMENT EDIT MODAL ==================== */
-function openApptEditModal(appt = null) {
-  $('edTime').innerHTML = TIME_SLOTS.map(
-    (s) => `<option value="${s.value}">${s.bn}</option>`
-  ).join('');
-  $('edServicesDatalist').innerHTML = state.services
-    .map((s) => `<option value="${escapeHtml(s.title_bn)}"></option>`)
-    .join('');
-
-  if (appt) {
-    $('apptModalTitle').textContent = `এডিট: ${appt.patient_name} (সিরিয়াল #${toBnDigits(appt.serial_no, 'bn')})`;
-    $('edApptId').value = appt.id;
-    $('edName').value = appt.patient_name || '';
-    $('edPhone').value = appt.patient_phone || '';
-    $('edAge').value = appt.patient_age || '';
-    $('edChamber').value = appt.chamber_id || 'islam-dental';
-    $('edDate').value = appt.appointment_date || todayIso();
-    $('edTime').value = appt.appointment_time || '17:30';
-    $('edService').value = appt.service_name || '';
-    $('edStatus').value = appt.status || 'pending';
-    $('edTotalFee').value = Number(appt.total_fee || 0);
-    $('edPaidAmount').value = Number(appt.paid_amount || 0);
-    $('edNextDate').value = appt.next_visit_date || '';
-    $('edNextNote').value = appt.next_visit_note || '';
-    $('edNotes').value = appt.notes || '';
-    $('edDeleteBtn').classList.remove('hidden');
-  } else {
-    $('apptModalTitle').textContent = 'নতুন রোগী ও অ্যাপয়েন্টমেন্ট যোগ করুন';
-    $('adminApptForm').reset();
-    $('edApptId').value = '';
-    $('edDate').value = todayIso();
-    $('edTime').value = '17:30';
-    $('edStatus').value = 'confirmed';
-    $('edTotalFee').value = 500;
-    $('edPaidAmount').value = 0;
-    $('edDeleteBtn').classList.add('hidden');
-  }
-  syncDueCalc();
-  $('apptEditModal').classList.remove('hidden');
-}
-
-function syncDueCalc() {
-  const tot = Number($('edTotalFee').value || 0);
-  const paid = Number($('edPaidAmount').value || 0);
-  $('edDueDisplay').value = formatBdt(Math.max(0, tot - paid), 'bn');
-}
-
-/* ==================== 32-TEETH CHART & PRESCRIPTION / RECEIPT ==================== */
 function openClinicalModal(appt) {
   state.activeClinicalAppt = appt;
   state.workingToothChart = JSON.parse(JSON.stringify(appt.tooth_chart || {}));
   const rx = appt.prescription || {};
 
-  $('clinPatientHeader').textContent = `🦷 ${appt.patient_name} — দাঁতের চার্ট, প্রেসক্রিপশন ও মানি রিসিট`;
+  $('clinPatientHeader').textContent = `🦷 ${appt.patient_name}`;
   $('rxComplaints').value = rx.complaints || appt.notes || '';
   $('rxDiagnosis').value = rx.diagnosis || '';
   $('rxAdvice').value = rx.advice || '';
-  const meds = Array.isArray(rx.medicines)
+  $('rxMedicinesText').value = Array.isArray(rx.medicines)
     ? rx.medicines.map((m) => `${m.name || ''} | ${m.dose || ''} | ${m.duration || ''}`).join('\n')
     : '';
-  $('rxMedicinesText').value = meds;
 
   renderToothBrushBar();
   renderTeethArch();
@@ -1333,11 +1504,10 @@ function renderTeethArch() {
       .map((n) => {
         const entry = state.workingToothChart[String(n)] || { status: 'healthy' };
         const st = TOOTH_STATES[entry.status] || TOOTH_STATES.healthy;
-        const shortLabel = shortMap[entry.status] || '•';
         return `
           <button type="button" class="tooth-cell" data-tooth="${n}" style="background:${st.color};border-color:${st.stroke};">
             <strong>${n}</strong>
-            <small>${shortLabel}</small>
+            <small>${shortMap[entry.status] || '•'}</small>
           </button>`;
       })
       .join('');
@@ -1348,17 +1518,16 @@ function renderTeethArch() {
   document.querySelectorAll('#clinicalModal .tooth-cell').forEach((cell) => {
     cell.addEventListener('click', () => {
       const t = cell.dataset.tooth;
-      if (state.selectedBrush === 'healthy') {
-        delete state.workingToothChart[t];
-      } else {
-        state.workingToothChart[t] = { status: state.selectedBrush };
-      }
+      if (state.selectedBrush === 'healthy') delete state.workingToothChart[t];
+      else state.workingToothChart[t] = { status: state.selectedBrush };
       renderTeethArch();
     });
   });
 }
 
-function collectPrescriptionObject() {
+async function saveClinicalRecord() {
+  const appt = state.activeClinicalAppt;
+  if (!appt) return null;
   const medicines = $('rxMedicinesText')
     .value.split('\n')
     .map((l) => l.trim())
@@ -1367,19 +1536,13 @@ function collectPrescriptionObject() {
       const [name = '', dose = '', duration = ''] = line.split('|').map((x) => x.trim());
       return { name, dose, duration };
     });
-
-  return {
+  const prescription = {
     complaints: $('rxComplaints').value.trim(),
     diagnosis: $('rxDiagnosis').value.trim(),
     medicines,
     advice: $('rxAdvice').value.trim()
   };
-}
 
-async function saveClinicalRecord() {
-  const appt = state.activeClinicalAppt;
-  if (!appt) return null;
-  const prescription = collectPrescriptionObject();
   const { data } = await sb.rpc('admin_upsert_appointment', {
     p_pass: state.adminPass,
     p_data: {
@@ -1405,112 +1568,53 @@ function buildPrintHtml(appt) {
   return `
     <div class="rx-pad-head">
       <div>
-        <h2 style="margin:0;color:#0B392E;">ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)</h2>
+        <h2 style="margin:0;color:#0055CC;">ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)</h2>
         <div style="font-size:12.5px;">বিডিএস (ঢাকা ডেন্টাল কলেজ) • বিসিএস (স্বাস্থ্য), ডেন্টাল সার্জন</div>
-        <div style="font-size:12.5px;">এম.এস রেসিডেন্ট, প্রস্থডোনটিক্স (অন কোর্স) — বিএসএমএমইউ (পিজি হাসপাতাল), ঢাকা</div>
+        <div style="font-size:12.5px;">এম.এস রেসিডেন্ট, প্রস্থডোনটিক্স (অন কোর্স) — বিএসএমএমইউ, ঢাকা</div>
       </div>
       <div style="text-align:right;font-size:12.5px;">
-        <strong style="font-size:15px;color:#0B392E;">${escapeHtml(ch?.name_bn || 'ইসলাম ডেন্টাল পয়েন্ট')}</strong>
+        <strong style="font-size:15px;color:#0055CC;">${escapeHtml(ch?.name_bn || 'ইসলাম ডেন্টাল পয়েন্ট')}</strong>
         <div>${escapeHtml(ch?.address_bn || '')}</div>
         <div>মোবাইল: ০১৭৮৪-৬৭৬৩০৭</div>
       </div>
     </div>
     <div style="display:flex;justify-content:space-between;border-bottom:1px solid #ccc;padding-bottom:8px;margin-bottom:12px;font-size:13px;">
-      <span><b>রোগীর নাম:</b> ${escapeHtml(appt.patient_name)}</span>
+      <span><b>রোগী:</b> ${escapeHtml(appt.patient_name)}</span>
       <span><b>বয়স:</b> ${appt.patient_age ? toBnDigits(appt.patient_age, 'bn') : '—'}</span>
       <span><b>সিরিয়াল:</b> #${toBnDigits(appt.serial_no, 'bn')}</span>
       <span><b>তারিখ:</b> ${escapeHtml(appt.appointment_date)}</span>
     </div>
     <div class="rx-pad-body">
       <div class="rx-left">
-        <p><b>C/C (সমস্যা):</b><br/>${escapeHtml(rx.complaints || '—')}</p>
+        <p><b>C/C:</b><br/>${escapeHtml(rx.complaints || '—')}</p>
         <p><b>Diagnosis:</b><br/>${escapeHtml(rx.diagnosis || '—')}</p>
-        <p><b>Marked Teeth (দাঁতের চার্ট):</b><br/>${escapeHtml(teethSummary || 'Normal')}</p>
-        <div style="margin-top:24px;padding:10px;border:1px solid #0B392E;border-radius:8px;">
-          <b>মানি রিসিট / বিল হিসাব</b><br/>
+        <p><b>Teeth:</b><br/>${escapeHtml(teethSummary || 'Normal')}</p>
+        <div style="margin-top:24px;padding:10px;border:1px solid #0055CC;border-radius:8px;">
+          <b>মানি রিসিট</b><br/>
           চিকিৎসা: ${escapeHtml(appt.service_name)}<br/>
           মোট বিল: ${formatBdt(appt.total_fee, 'bn')}<br/>
           জমা: ${formatBdt(appt.paid_amount, 'bn')}<br/>
-          <b>বাকি (Due): ${formatBdt(due, 'bn')}</b>
+          <b>বাকি: ${formatBdt(due, 'bn')}</b>
         </div>
-        ${appt.next_visit_date ? `<p style="margin-top:14px;"><b>পরবর্তী ভিজিট:</b><br/>${escapeHtml(appt.next_visit_date)}<br/>${escapeHtml(appt.next_visit_note || '')}</p>` : ''}
+        ${appt.next_visit_date ? `<p style="margin-top:14px;"><b>পরবর্তী ভিজিট:</b><br/>${escapeHtml(appt.next_visit_date)} (${escapeHtml(appt.next_visit_note || '')})</p>` : ''}
       </div>
       <div class="rx-right">
-        <h3 style="margin:0 0 10px;font-family:serif;font-size:22px;">Rx</h3>
+        <h3 style="margin:0 0 10px;font-size:22px;">Rx</h3>
         <ol style="line-height:1.9;padding-left:18px;">
-          ${(rx.medicines || [])
-            .map(
-              (m) =>
-                `<li><b>${escapeHtml(m.name)}</b> — ${escapeHtml(m.dose)} ${m.duration ? `(${escapeHtml(m.duration)})` : ''}</li>`
-            )
-            .join('')}
+          ${(rx.medicines || []).map((m) => `<li><b>${escapeHtml(m.name)}</b> — ${escapeHtml(m.dose)} ${m.duration ? `(${escapeHtml(m.duration)})` : ''}</li>`).join('')}
         </ol>
-        ${rx.advice ? `<p style="margin-top:28px;"><b>পরামর্শ (Advice):</b> ${escapeHtml(rx.advice)}</p>` : ''}
+        ${rx.advice ? `<p style="margin-top:28px;"><b>পরামর্শ:</b> ${escapeHtml(rx.advice)}</p>` : ''}
       </div>
-    </div>
-    <div style="display:flex;justify-content:space-between;padding-top:12px;font-size:12px;">
-      <span>রোগী দেখার সময়: বিকাল ৫টা থেকে রাত ১০টা • জরুরি প্রয়োজনে: ০১৭৮৪-৬৭৬৩০৭</span>
-      <span>স্বাক্ষর ও সিল</span>
     </div>`;
 }
 
-/* ==================== PRICING & NOTICE ADMIN TAB ==================== */
-function renderAdminPricingTab() {
-  $('adminNoticeBn').value = state.clinicState.notice_bn || '';
-  $('adminNoticeEn').value = state.clinicState.notice_en || '';
-
-  $('adminServicesList').innerHTML = state.services
-    .map(
-      (s) => `
-      <div class="admin-sv-item">
-        <div>
-          <strong>${escapeHtml(s.title_bn)}</strong>
-          <div class="muted-sm" style="margin:0;">${escapeHtml(s.title_en)} • ${formatBdt(s.price_min, 'bn')}${s.price_max ? `–${formatBdt(s.price_max, 'bn')}` : ''}</div>
-        </div>
-        <div class="btn-row-wrap">
-          <button type="button" class="act-btn" data-edit-sv="${s.id}">এডিট</button>
-          <button type="button" class="act-btn" data-del-sv="${s.id}">✕</button>
-        </div>
-      </div>`
-    )
-    .join('');
-
-  $('adminServicesList').querySelectorAll('[data-edit-sv]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const sv = state.services.find((x) => x.id === b.dataset.editSv);
-      if (!sv) return;
-      $('svId').value = sv.id;
-      $('svTitleBn').value = sv.title_bn;
-      $('svTitleEn').value = sv.title_en;
-      $('svCategory').value = sv.category;
-      $('svPriceMin').value = sv.price_min;
-      $('svPriceMax').value = sv.price_max || '';
-      $('svDescBn').value = sv.desc_bn || '';
-    });
-  });
-
-  $('adminServicesList').querySelectorAll('[data-del-sv]').forEach((b) => {
-    b.addEventListener('click', async () => {
-      await sb.rpc('admin_delete_service', {
-        p_pass: state.adminPass,
-        p_id: b.dataset.delSv
-      });
-      await loadAdminDashboard(true);
-      await loadPublicData();
-      showToast('সেবাটি মুছে ফেলা হয়েছে');
-    });
-  });
-}
-
-/* ==================== EVENT BINDINGS & INIT ==================== */
+/* ==================== EVENT BINDINGS ==================== */
 function bindEvents() {
-  // Language toggle
   $('langSwitchBtn').addEventListener('click', () => {
     state.lang = state.lang === 'bn' ? 'en' : 'bn';
     applyLanguage();
   });
 
-  // Service category filter
   $('serviceFilterBar').querySelectorAll('.pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.selectedServiceCat = btn.dataset.cat;
@@ -1520,7 +1624,6 @@ function bindEvents() {
     });
   });
 
-  // Before/After Smile Slider
   $('baRange').addEventListener('input', (e) => {
     const val = Number(e.target.value);
     $('baBeforeGraphic').style.clipPath = `inset(0 ${100 - val}% 0 0)`;
@@ -1536,34 +1639,20 @@ function bindEvents() {
     });
   });
 
-  // Booking & Lookup
-  $('bkChamber').addEventListener('change', () => {
-    updateChamberDayHint();
-    loadBookedSlots();
-  });
   $('bkDate').addEventListener('change', () => {
-    updateChamberDayHint();
     loadBookedSlots();
   });
   $('publicBookingForm').addEventListener('submit', handlePublicBooking);
   $('patientLookupForm').addEventListener('submit', handlePatientLookup);
 
-  // Visiting Card modal
-  $('viewCardModalBtn').addEventListener('click', () =>
-    $('visitingCardModal').classList.remove('hidden')
-  );
-
-  // Close buttons on modals
+  $('viewCardModalBtn').addEventListener('click', () => $('visitingCardModal').classList.remove('hidden'));
   document.querySelectorAll('[data-close]').forEach((btn) => {
     btn.addEventListener('click', () => $(btn.dataset.close).classList.add('hidden'));
   });
 
-  // Open Admin Panel
+  // Open Doctor App
   const triggerAdmin = async () => {
-    if (state.isAdminUnlocked) {
-      showAdminScreen(true);
-      return;
-    }
+    if (state.isAdminUnlocked) return showAdminScreen(true);
     if (state.adminPass) {
       const ok = await attemptAdminLogin(state.adminPass, true);
       if (ok) return;
@@ -1585,37 +1674,35 @@ function bindEvents() {
     state.isAdminUnlocked = false;
     state.adminPass = '';
     localStorage.removeItem('dr_rasel_admin_pass');
-    const mf = document.getElementById('dynamicAdminManifest');
-    if (mf) mf.remove();
+    document.getElementById('dynamicAdminManifest')?.remove();
     showAdminScreen(false);
-    showToast('অ্যাডমিন প্যানেল থেকে লগআউট হয়েছে');
+    showToast('লগআউট সম্পন্ন');
   });
 
-  // ADMIN-ONLY PWA INSTALL BUTTON
   $('adminInstallPwaBtn').addEventListener('click', async () => {
     unlockAdminPwa();
     if (state.deferredInstallPrompt) {
       state.deferredInstallPrompt.prompt();
       const choice = await state.deferredInstallPrompt.userChoice;
       if (choice.outcome === 'accepted') {
-        showToast('ডক্টর অ্যাপ সফলভাবে ডাউনলোড/ইনস্টল হচ্ছে!');
+        showToast('ডক্টর অ্যাপ ইনস্টল হচ্ছে!');
         state.deferredInstallPrompt = null;
       }
     } else if (window.matchMedia('(display-mode: standalone)').matches) {
-      showToast('আপনি ইতিমধ্যে ডাউনলোড করা ডক্টর অ্যাপেই আছেন!');
+      showToast('আপনি ডক্টর অ্যাপেই আছেন!');
     } else {
-      showToast(
-        'ব্রাউজার মেনু (⋮ বা Share) থেকে "Install App / Add to Home Screen" চাপলেই ডক্টর অ্যাপ ইনস্টল হয়ে যাবে!'
-      );
+      showToast('ব্রাউজার মেনু (⋮ বা Share) থেকে "Install App / Add to Home Screen" চাপুন!');
     }
   });
 
-  // Admin Live Queue Strip Controls
+  // Zen Nav Tabs
+  document.querySelectorAll('.zen-tab').forEach((tab) => {
+    tab.addEventListener('click', () => switchZenTab(tab.dataset.atab));
+  });
+
+  // Zen Date & Clinic State Controls
   const pushClinicState = async (patch) => {
-    await sb.rpc('admin_update_clinic_state', {
-      p_pass: state.adminPass,
-      p_data: patch
-    });
+    await sb.rpc('admin_update_clinic_state', { p_pass: state.adminPass, p_data: patch });
     await loadAdminDashboard(true);
   };
 
@@ -1625,9 +1712,6 @@ function bindEvents() {
   $('serialNextBtn').addEventListener('click', () =>
     pushClinicState({ current_serial: (state.clinicState.current_serial || 1) + 1 })
   );
-  $('adminActiveChamber').addEventListener('change', (e) =>
-    pushClinicState({ active_chamber_id: e.target.value })
-  );
   $('adminQueueStatus').addEventListener('change', (e) =>
     pushClinicState({ queue_status: e.target.value })
   );
@@ -1635,81 +1719,124 @@ function bindEvents() {
     pushClinicState({ auto_call_enabled: e.target.checked })
   );
 
-  // Admin Tabs
-  document.querySelectorAll('.admin-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.admin-tab').forEach((t) => t.classList.remove('active'));
-      document.querySelectorAll('.admin-panel').forEach((p) => p.classList.remove('active'));
-      tab.classList.add('active');
-      $(`apanel-${tab.dataset.atab}`).classList.add('active');
-    });
+  $('zenFocusDate').addEventListener('change', (e) => {
+    state.focusDate = e.target.value || todayIso();
+    state.apptFilter = 'focus';
+    renderZenHome();
+  });
+  $('zenPrevDayBtn').addEventListener('click', () => {
+    state.focusDate = shiftIsoDate(state.focusDate, -1);
+    state.apptFilter = 'focus';
+    renderZenHome();
+  });
+  $('zenNextDayBtn').addEventListener('click', () => {
+    state.focusDate = shiftIsoDate(state.focusDate, 1);
+    state.apptFilter = 'focus';
+    renderZenHome();
+  });
+  $('zenResetTodayBtn').addEventListener('click', () => {
+    state.focusDate = todayIso();
+    state.apptFilter = 'focus';
+    renderZenHome();
   });
 
-  // Admin Date-Wise Filter Controls
-  const selectAdminDate = (iso) => {
-    state.selectedAdminDate = iso;
-    state.apptFilter = iso ? 'bydate' : 'all';
-    $('apptFilterPills').querySelectorAll('.pill').forEach((p) => {
-      p.classList.toggle('active', !iso && p.dataset.afilter === 'all');
-    });
-    renderAdminDateWiseBar();
-    renderAdminAppointments();
-  };
-  $('adminDateFilterInput').addEventListener('change', (e) => selectAdminDate(e.target.value));
-  $('adminDateTodayBtn').addEventListener('click', () => selectAdminDate(todayIso()));
-  $('adminDateTomorrowBtn').addEventListener('click', () => {
-    const tmr = new Date(Date.now() + 86400000 - new Date().getTimezoneOffset() * 60000)
-      .toISOString()
-      .slice(0, 10);
-    selectAdminDate(tmr);
-  });
-  $('adminDateClearBtn').addEventListener('click', () => selectAdminDate(''));
-
-  // Appointment Filters & Search
-  $('apptFilterPills').querySelectorAll('.pill').forEach((btn) => {
+  // Zen Filter Chips & Patient Search
+  $('apptFilterPills').querySelectorAll('.z-chip').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.selectedAdminDate = '';
       state.apptFilter = btn.dataset.afilter;
-      $('apptFilterPills').querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
+      $('apptFilterPills').querySelectorAll('.z-chip').forEach((c) => c.classList.remove('active'));
       btn.classList.add('active');
-      renderAdminDateWiseBar();
-      renderAdminAppointments();
+      renderZenPatientList();
     });
   });
-
   $('adminSearchInput').addEventListener('input', (e) => {
     state.searchQuery = e.target.value.trim();
-    renderAdminAppointments();
+    renderZenPatientList();
   });
 
+  // Searchable Quick Notes
+  $('noteSearchInput').addEventListener('input', (e) => {
+    state.noteSearch = e.target.value.trim();
+    renderDoctorNotes();
+  });
+  $('quickNoteForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = $('quickNoteInput').value.trim();
+    if (!text) return;
+    state.doctorNotes.unshift({
+      id: 'n_' + Date.now().toString(36),
+      text,
+      pinned: false,
+      createdAt: Date.now(),
+      dateLabel: todayIso()
+    });
+    $('quickNoteInput').value = '';
+    renderDoctorNotes();
+    await persistNotesAndSmsToCloud();
+  });
+
+  // Add / Edit Appointment Modal + Slot Refresh + Auto SMS
   $('newApptModalBtn').addEventListener('click', () => openApptEditModal(null));
+  $('edDate').addEventListener('change', refreshModalBookedSlots);
   $('edTotalFee').addEventListener('input', syncDueCalc);
   $('edPaidAmount').addEventListener('input', syncDueCalc);
 
   $('adminApptForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    await sb.rpc('admin_upsert_appointment', {
+    const isNew = !$('edApptId').value;
+    const shouldSms = $('edSendSmsCheck').checked;
+    const payload = {
+      id: $('edApptId').value || null,
+      patient_name: $('edName').value.trim(),
+      patient_phone: $('edPhone').value.trim(),
+      patient_age: $('edAge').value || null,
+      chamber_id: $('edChamber').value,
+      appointment_date: $('edDate').value,
+      appointment_time: $('edTime').value,
+      service_name: $('edService').value.trim(),
+      status: $('edStatus').value,
+      total_fee: $('edTotalFee').value || 0,
+      paid_amount: $('edPaidAmount').value || 0,
+      next_visit_date: $('edNextDate').value || null,
+      next_visit_note: $('edNextNote').value.trim(),
+      notes: $('edNotes').value.trim()
+    };
+
+    const { data, error } = await sb.rpc('admin_upsert_appointment', {
       p_pass: state.adminPass,
-      p_data: {
-        id: $('edApptId').value || null,
-        patient_name: $('edName').value.trim(),
-        patient_phone: $('edPhone').value.trim(),
-        patient_age: $('edAge').value || null,
-        chamber_id: $('edChamber').value,
-        appointment_date: $('edDate').value,
-        appointment_time: $('edTime').value,
-        service_name: $('edService').value.trim(),
-        status: $('edStatus').value,
-        total_fee: $('edTotalFee').value || 0,
-        paid_amount: $('edPaidAmount').value || 0,
-        next_visit_date: $('edNextDate').value || null,
-        next_visit_note: $('edNextNote').value.trim(),
-        notes: $('edNotes').value.trim()
-      }
+      p_data: payload
     });
+    if (error) {
+      showToast('এই সময়টি ইতিমধ্যে বুকড আছে, অন্য সময় নিন।');
+      await refreshModalBookedSlots();
+      return;
+    }
+
     $('apptEditModal').classList.add('hidden');
+    state.focusDate = payload.appointment_date;
+
+    if (shouldSms && payload.patient_phone) {
+      const smsRes = await sendBookingSms({
+        phone: payload.patient_phone,
+        patientName: payload.patient_name,
+        chamberId: payload.chamber_id,
+        date: payload.appointment_date,
+        time: payload.appointment_time,
+        serialNo: data?.serial_no || 1
+      });
+      showToast(
+        smsRes?.configured
+          ? '✓ সেভ হয়েছে এবং রোগীর মোবাইলে SMS পাঠানো হয়েছে!'
+          : isNew
+            ? '✓ নতুন অ্যাপয়েন্টমেন্ট সেভ হয়েছে (SMS রেডি)!'
+            : '✓ তথ্য আপডেট হয়েছে!'
+      );
+    } else {
+      showToast('✓ সংরক্ষিত হয়েছে!');
+    }
+
     await loadAdminDashboard(true);
-    showToast('রোগীর তথ্য ও পেমেন্ট হিসাব সংরক্ষিত হয়েছে!');
+    await loadPublicData();
   });
 
   $('edDeleteBtn').addEventListener('click', async () => {
@@ -1718,17 +1845,22 @@ function bindEvents() {
     await sb.rpc('admin_delete_appointment', { p_pass: state.adminPass, p_id: id });
     $('apptEditModal').classList.add('hidden');
     await loadAdminDashboard(true);
-    showToast('অ্যাপয়েন্টমেন্ট মুছে ফেলা হয়েছে');
+    await loadPublicData();
+    showToast('মুছে ফেলা হয়েছে');
   });
 
-  // Finance Period & Add Transaction
-  $('financePeriodPills').querySelectorAll('.pill').forEach((btn) => {
+  // Finance Period & Collapsible Add Form
+  $('financePeriodPills').querySelectorAll('.seg-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.financePeriod = btn.dataset.period;
-      $('financePeriodPills').querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
+      $('financePeriodPills').querySelectorAll('.seg-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       renderAdminFinance();
     });
+  });
+
+  $('toggleTxFormBtn').addEventListener('click', () => {
+    $('addTransactionForm').classList.toggle('hidden');
   });
 
   $('addTransactionForm').addEventListener('submit', async (e) => {
@@ -1745,11 +1877,38 @@ function bindEvents() {
     });
     $('txAmount').value = '';
     $('txNote').value = '';
+    $('addTransactionForm').classList.add('hidden');
     await loadAdminDashboard(true);
-    showToast('আয়-ব্যয়ের খাতায় নতুন হিসাব যুক্ত হয়েছে!');
+    showToast('হিসাব যুক্ত হয়েছে!');
   });
 
-  // IVR Settings & Batch Call
+  // SMS Settings Form
+  $('smsConfigForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    state.smsConfig.provider = $('smsProvider').value;
+    state.smsConfig.senderId = $('smsSenderId').value.trim();
+    if ($('smsApiKey').value.trim()) {
+      state.smsConfig.apiKey = $('smsApiKey').value.trim();
+      $('smsApiKey').value = '';
+    }
+    await persistNotesAndSmsToCloud();
+    renderAdminSettings();
+    showToast('📩 SMS সেটিংস সংরক্ষিত হয়েছে!');
+  });
+
+  $('testSmsBtn').addEventListener('click', async () => {
+    const res = await sendBookingSms({
+      phone: DOCTOR.phoneRaw,
+      patientName: 'টেস্ট রোগী',
+      chamberId: state.clinicState.active_chamber_id,
+      date: todayIso(),
+      time: '17:30',
+      serialNo: 1
+    });
+    showToast(res?.configured ? '📩 টেস্ট SMS পাঠানো হয়েছে!' : `প্রিভিউ: ${res?.message || ''}`);
+  });
+
+  // IVR & Twilio Settings
   $('ivrSettingsForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     await pushClinicState({
@@ -1757,7 +1916,7 @@ function bindEvents() {
       call_lead_minutes: Number($('ivrLeadMinutes').value || 120),
       ivr_script_bn: $('ivrScriptTextarea').value.trim()
     });
-    showToast('অটো-কল ও ভয়েস স্ক্রিপ্ট সেভ হয়েছে!');
+    showToast('কল সেটিংস সেভ হয়েছে!');
   });
 
   $('batchCallTodayBtn').addEventListener('click', () => {
@@ -1765,10 +1924,7 @@ function bindEvents() {
     const pendingToday = state.appointments.filter(
       (a) => a.appointment_date === today && a.call_status !== 'confirmed_press_1'
     );
-    if (!pendingToday.length) {
-      showToast('আজকের সব রোগী ইতিমধ্যে কনফার্মড অথবা কোনো পেন্ডিং রোগী নেই!');
-      return;
-    }
+    if (!pendingToday.length) return showToast('আজকের কোনো পেন্ডিং কল নেই!');
     state.batchCallQueue = pendingToday.slice(1);
     initiateIvrForAppointment(pendingToday[0]);
   });
@@ -1784,77 +1940,61 @@ function bindEvents() {
     });
     $('twToken').value = '';
     await loadAdminDashboard(true);
-    showToast('Twilio API কনফিগারেশন সেভ হয়েছে!');
+    showToast('Twilio সেভ হয়েছে!');
   });
 
-  // Phone Call Simulator Buttons & Keyboard Press (1 / 2)
+  // Phone Call Simulator
   $('simAnswerBtn').addEventListener('click', () => {
     stopRingtone();
-    $('simCallTimer').textContent = 'কল সংযুক্ত • 00:01';
+    $('simCallTimer').textContent = 'সংযুক্ত • 00:01';
     $('simRingStage').classList.add('hidden');
     $('simKeypadStage').classList.remove('hidden');
     playPromptForActiveCall();
   });
-
   $('simDeclineBtn').addEventListener('click', async () => {
     if (state.activeSimAppt) {
-      await sb.rpc('record_ivr_response', {
-        p_appointment_id: state.activeSimAppt.id,
-        p_digit: 'no_answer'
-      });
+      await sb.rpc('record_ivr_response', { p_appointment_id: state.activeSimAppt.id, p_digit: 'no_answer' });
       await loadAdminDashboard(true);
     }
     closePhoneSimulator();
-    runNextBatchCall();
   });
-
-  $('simHangupBtn').addEventListener('click', () => {
-    closePhoneSimulator();
-    runNextBatchCall();
+  $('simHangupBtn').addEventListener('click', closePhoneSimulator);
+  document.querySelectorAll('.dtmf-key').forEach((k) => {
+    k.addEventListener('click', () => handleSimulatorDigit(k.dataset.digit));
   });
-
-  document.querySelectorAll('.dtmf-key').forEach((keyBtn) => {
-    keyBtn.addEventListener('click', () => handleSimulatorDigit(keyBtn.dataset.digit));
-  });
-
   window.addEventListener('keydown', (e) => {
     if (!$('ivrSimulatorModal').classList.contains('hidden') && !$('simKeypadStage').classList.contains('hidden')) {
       if (['1', '2', '0'].includes(e.key)) handleSimulatorDigit(e.key);
     }
   });
 
-  // Clinical Chart & Prescription Print / WhatsApp
+  // Clinical Chart & Prescription
   $('prescriptionForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     await saveClinicalRecord();
     $('clinicalModal').classList.add('hidden');
-    showToast('দাঁতের চার্ট ও প্রেসক্রিপশন সেভ হয়েছে!');
+    showToast('চার্ট ও প্রেসক্রিপশন সেভ হয়েছে!');
   });
-
   $('printRxBtn').addEventListener('click', async () => {
     const updated = await saveClinicalRecord();
     if (!updated) return;
     $('printPad').innerHTML = buildPrintHtml(updated);
     window.print();
   });
-
   $('rxWhatsappShareBtn').addEventListener('click', async () => {
     const updated = await saveClinicalRecord();
     if (!updated) return;
     const rx = updated.prescription || {};
     const due = Math.max(0, Number(updated.total_fee || 0) - Number(updated.paid_amount || 0));
-    const medsList = (rx.medicines || [])
-      .map((m, i) => `${i + 1}. ${m.name} (${m.dose}) - ${m.duration}`)
-      .join('\n');
+    const medsList = (rx.medicines || []).map((m, i) => `${i + 1}. ${m.name} (${m.dose}) - ${m.duration}`).join('\n');
     const msg = encodeURIComponent(
-      `🦷 *ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)*\nরোগী: ${updated.patient_name}\nচিকিৎসা: ${updated.service_name}\n\n*ওষুধ (Rx):*\n${medsList || 'প্রযোজ্য নয়'}\n\nপরামর্শ: ${rx.advice || 'নিয়মিত যত্ন নিন'}\nমোট বিল: ৳${updated.total_fee} | জমা: ৳${updated.paid_amount} | বাকি: ৳${due}${updated.next_visit_date ? `\n📌 পরবর্তী ভিজিট: ${updated.next_visit_date} (${updated.next_visit_note || ''})` : ''}`
+      `🦷 *ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)*\nরোগী: ${updated.patient_name}\n\n*Rx:*\n${medsList || '—'}\n\nপরামর্শ: ${rx.advice || '—'}\nমোট: ৳${updated.total_fee} | জমা: ৳${updated.paid_amount} | বাকি: ৳${due}`
     );
     const digits = String(updated.patient_phone || '').replace(/\D/g, '');
-    const waNum = digits.startsWith('88') ? digits : `88${digits}`;
-    window.open(`https://wa.me/${waNum}?text=${msg}`, '_blank');
+    window.open(`https://wa.me/${digits.startsWith('88') ? digits : '88' + digits}?text=${msg}`, '_blank');
   });
 
-  // Pricing & Notice Forms
+  // Services & Notice
   $('adminServiceForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     await sb.rpc('admin_save_service', {
@@ -1873,14 +2013,12 @@ function bindEvents() {
     $('svId').value = '';
     await loadAdminDashboard(true);
     await loadPublicData();
-    showToast('প্রাইসিং তালিকা আপডেট হয়েছে!');
+    showToast('প্রাইসিং সেভ হয়েছে!');
   });
-
   $('svResetBtn').addEventListener('click', () => {
     $('adminServiceForm').reset();
     $('svId').value = '';
   });
-
   $('noticeUpdateForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     await pushClinicState({
@@ -1888,7 +2026,7 @@ function bindEvents() {
       notice_en: $('adminNoticeEn').value.trim()
     });
     await loadPublicData();
-    showToast('হোমপেজের নোটিশ আপডেট হয়েছে!');
+    showToast('নোটিশ আপডেট হয়েছে!');
   });
 }
 
@@ -1899,9 +2037,9 @@ function setupScrollAnimations() {
         if (en.isIntersecting) en.target.classList.add('in-view');
       });
     },
-    { threshold: 0.1 }
+    { threshold: 0.08 }
   );
-  document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+  document.querySelectorAll('.reveal-spring').forEach((el) => io.observe(el));
 }
 
 async function init() {
@@ -1911,14 +2049,10 @@ async function init() {
   await loadPublicData();
   setupRealtime();
 
-  // If launched from Installed Doctor App (?mode=admin), boot straight into Admin!
   const params = new URLSearchParams(window.location.search);
   if (params.get('mode') === 'admin') {
-    if (state.adminPass) {
-      await attemptAdminLogin(state.adminPass, true);
-    } else {
-      $('adminLoginModal').classList.remove('hidden');
-    }
+    if (state.adminPass) await attemptAdminLogin(state.adminPass, true);
+    else $('adminLoginModal').classList.remove('hidden');
   }
 }
 

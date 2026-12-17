@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
+const { buildBookingSmsText, dispatchSms } = require('./api/sms');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -120,6 +121,21 @@ const server = http.createServer(async (req, res) => {
     // Health check for hosting platforms (Render / Railway / Fly)
     if (url.pathname === '/health') {
       return sendJson(res, 200, { ok: true, status: 'healthy' });
+    }
+
+    // 0. Automatic Booking Confirmation SMS Endpoint (/api/sms)
+    if (url.pathname === '/api/sms' && req.method === 'POST') {
+      const payload = JSON.parse((await readBody(req)) || '{}');
+      const message = buildBookingSmsText(payload);
+      const result = await dispatchSms({
+        phone: payload.phone,
+        message,
+        overrideKey: payload.apiKey,
+        overrideSender: payload.senderId,
+        overrideUrl: payload.apiUrl,
+        overrideProvider: payload.provider
+      });
+      return sendJson(res, result.ok ? 200 : 400, result);
     }
 
     // 1. Outbound Real Twilio IVR Call Trigger

@@ -1,13 +1,13 @@
 {
-  "name": "ডাঃ রাসেল — চেম্বার ড্যাশবোর্ড",
-  "short_name": "Dr. Rasel Admin",
-  "description": "ইসলাম ডেন্টাল পয়েন্ট ও আবেদীন ডেন্টাল কেয়ার — ডাক্তারের অ্যাপয়েন্টমেন্ট, হিসাব ও অটো-কল অ্যাপ",
+  "name": "ডাঃ রাসেল — ইসলাম ডেন্টাল পয়েন্ট",
+  "short_name": "Islam Dental",
+  "description": "ইসলাম ডেন্টাল পয়েন্ট — ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)-এর মিনিমালিস্ট ডক্টর অ্যাপ",
   "start_url": "/?mode=admin",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#0B392E",
-  "theme_color": "#0B392E",
+  "background_color": "#F5FAFF",
+  "theme_color": "#0091F2",
   "icons": [
     {
       "src": "/icon-192.png",
