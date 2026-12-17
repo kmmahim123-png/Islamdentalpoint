@@ -629,7 +629,14 @@ async function handlePatientLookup(e) {
 async function attemptAdminLogin(pass, silent = false) {
   try {
     const { data: ok, error } = await sb.rpc('verify_admin', { p_pass: pass });
-    if (error || !ok) {
+    if (error) {
+      if (!silent) {
+        $('adminLoginError').textContent = 'সার্ভার বা ডাটাবেজে সংযোগ করা যাচ্ছে না। কিছুক্ষণ পর আবার চেষ্টা করুন।';
+        $('adminLoginError').classList.remove('hidden');
+      }
+      return false;
+    }
+    if (!ok) {
       if (!silent) {
         $('adminLoginError').textContent = 'পাসওয়ার্ড সঠিক নয়!';
         $('adminLoginError').classList.remove('hidden');

@@ -5,10 +5,9 @@ const zlib = require('node:zlib');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://aeunnbulojgzrukcwrli.supabase.co';
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://weuoxuszauoacifshvuy.supabase.co';
 const SUPABASE_KEY =
-  process.env.SUPABASE_ANON_KEY ||
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFldW5uYnVsb2pnenJ1a2N3cmxpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2MTE5MDEsImV4cCI6MjExMTE4NzkwMX0.Z30DQ6FwbsR843qLp3SqNfVJ68rcMbF4NFvxfU9lgro';
+  process.env.SUPABASE_ANON_KEY || 'sb_publishable_eOYLlZ5-QcljD00uQP6LJQ_YrK9Vk8z';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -54,14 +53,16 @@ function isRateLimited(ip) {
   return list.length > 30;
 }
 
+function sbHeaders(extra = {}) {
+  const h = { apikey: SUPABASE_KEY, ...extra };
+  if (SUPABASE_KEY.startsWith('eyJ')) h.Authorization = `Bearer ${SUPABASE_KEY}`;
+  return h;
+}
+
 async function sbRpc(fn, body = {}) {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: 'POST',
-    headers: {
-      apikey: SUPABASE_KEY,
-      Authorization: `Bearer ${SUPABASE_KEY}`,
-      'Content-Type': 'application/json'
-    },
+    headers: sbHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body)
   });
   const text = await res.text();
@@ -175,7 +176,7 @@ const server = http.createServer(async (req, res) => {
       const name = url.searchParams.get('name') || '';
       const time = url.searchParams.get('time') || '';
       const stateRes = await fetch(`${SUPABASE_URL}/rest/v1/clinic_state?id=eq.1&select=ivr_script_bn`, {
-        headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${SUPABASE_KEY}` }
+        headers: sbHeaders()
       });
       const stateRows = await stateRes.json().catch(() => []);
       const baseScript =

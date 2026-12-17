@@ -1,8 +1,7 @@
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 
-export const SUPABASE_URL = 'https://aeunnbulojgzrukcwrli.supabase.co';
-export const SUPABASE_ANON_KEY =
-  'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFldW5uYnVsb2pnenJ1a2N3cmxpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2MTE5MDEsImV4cCI6MjExMTE4NzkwMX0.Z30DQ6FwbsR843qLp3SqNfVJ68rcMbF4NFvxfU9lgro';
+export const SUPABASE_URL = 'https://weuoxuszauoacifshvuy.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_eOYLlZ5-QcljD00uQP6LJQ_YrK9Vk8z';
 
 export const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
