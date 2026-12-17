@@ -1334,8 +1334,7 @@ function renderAdminSettings() {
   const cs = state.clinicState;
   $('smsProvider').value = state.smsConfig.provider || 'bulksmsbd';
   $('smsSenderId').value = state.smsConfig.senderId || '';
-  $('smsStatusPill').textContent =
-    state.smsConfig.apiKey || SMS_PRESET.apiKey ? '✓ সক্রিয় (Live SMS)' : 'প্রস্তুত (API Key বাকি)';
+  $('smsStatusPill').textContent = '✓ সক্রিয় (BulkSMSBD Live)';
 
   $('quickAutoCallToggle').checked = Boolean(cs.auto_call_enabled);
   $('ivrEnabledSelect').value = String(Boolean(cs.auto_call_enabled));

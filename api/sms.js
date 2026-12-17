@@ -1,13 +1,27 @@
 // ============================================================================
-// 📩 SMS GATEWAY CONFIGURATION (আপনার API Key এবং Sender ID নিচে বসান)
-// Vercel Environment Variables অথবা সরাসরি নিচের খালি কোটেশনে বসালেই অটো SMS চালু হবে।
+// 📩 SMS GATEWAY CONFIGURATION (BulkSMSBD)
 // ============================================================================
 const SMS_CONFIG = {
-  API_KEY: process.env.SMS_API_KEY || '',         // <-- এখানে আপনার SMS API Key দিন
-  SENDER_ID: process.env.SMS_SENDER_ID || '',     // <-- এখানে আপনার Sender ID দিন
-  // Supported providers: 'bulksmsbd' | 'mimsms' | 'smsnetbd' | 'greenweb' | 'custom'
+  API_KEY: process.env.SMS_API_KEY || 'BUZgI9LVgvpZzXjujlBz',
+  SENDER_ID: process.env.SMS_SENDER_ID || '8809617645780',
   PROVIDER: process.env.SMS_PROVIDER || 'bulksmsbd',
-  API_URL: process.env.SMS_API_URL || 'http://bulksmsbd.net/api/smsapi'
+  API_URL: process.env.SMS_API_URL || 'http://bulksmsbd.net/api/smsapi',
+  BALANCE_URL: 'http://bulksmsbd.net/api/getBalanceApi'
+};
+
+const BULKSMSBD_CODES = {
+  202: 'SMS Submitted Successfully',
+  1001: 'Invalid Number',
+  1002: 'Sender ID not correct or disabled',
+  1003: 'Required fields missing',
+  1005: 'Internal Error',
+  1006: 'Balance Validity Not Available',
+  1007: 'Balance Insufficient',
+  1011: 'User ID not found',
+  1012: 'Masking SMS must be sent in Bengali',
+  1013: 'Sender ID has no gateway for API key',
+  1031: 'Account Not Verified',
+  1032: 'IP Not Whitelisted'
 };
 
 function normalizeBdSmsNumber(phone = '') {
@@ -36,7 +50,6 @@ async function dispatchSms({ phone, message, overrideKey, overrideSender, overri
     return { ok: false, error: 'সঠিক মোবাইল নম্বর পাওয়া যায়নি।' };
   }
 
-  // Ready-mode fallback until user provides API_KEY & SENDER_ID
   if (!apiKey) {
     return {
       ok: true,
@@ -65,35 +78,67 @@ async function dispatchSms({ phone, message, overrideKey, overrideSender, overri
       body: body.toString()
     });
   } else {
-    // Standard BulkSMSBD / BD HTTP Gateway format (api_key, senderid, number, message, type=text)
-    const params = new URLSearchParams({
+    // BulkSMSBD official POST/GET format
+    const body = new URLSearchParams({
       api_key: apiKey,
       type: 'text',
       number: to,
       senderid: senderId,
       message
     });
-    res = await fetch(`${apiUrl}?${params.toString()}`, { method: 'GET' });
+    res = await fetch(apiUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString()
+    });
   }
 
   const rawText = await res.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch (_) {}
+
+  const code = parsed && parsed.response_code ? Number(parsed.response_code) : null;
+  const isSuccess = provider === 'bulksmsbd' && code !== null ? code === 202 : res.ok;
+
   return {
-    ok: res.ok,
+    ok: isSuccess,
     configured: true,
     mode: 'live_gateway',
+    responseCode: code,
+    statusText: (code && BULKSMSBD_CODES[code]) || (parsed && parsed.error_message) || (isSuccess ? 'Sent' : 'Failed'),
     to,
     message,
-    gatewayResponse: rawText.slice(0, 300)
+    gatewayResponse: parsed || rawText.slice(0, 300)
   };
 }
 
-// Vercel Serverless Function Handler (POST /api/sms)
+async function getSmsBalance(overrideKey) {
+  const apiKey = (overrideKey || SMS_CONFIG.API_KEY || '').trim();
+  if (!apiKey) return { ok: false, error: 'API Key missing' };
+  const res = await fetch(`${SMS_CONFIG.BALANCE_URL}?api_key=${encodeURIComponent(apiKey)}`);
+  const text = await res.text();
+  try {
+    return { ok: true, data: JSON.parse(text) };
+  } catch (_) {
+    return { ok: res.ok, raw: text };
+  }
+}
+
+// Vercel Serverless Function Handler (POST /api/sms & GET /api/sms?action=balance)
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
+
+  if (req.method === 'GET' && req.query && req.query.action === 'balance') {
+    const bal = await getSmsBalance();
+    return res.status(200).json(bal);
+  }
+
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
@@ -118,3 +163,4 @@ module.exports = async function handler(req, res) {
 module.exports.SMS_CONFIG = SMS_CONFIG;
 module.exports.buildBookingSmsText = buildBookingSmsText;
 module.exports.dispatchSms = dispatchSms;
+module.exports.getSmsBalance = getSmsBalance;
