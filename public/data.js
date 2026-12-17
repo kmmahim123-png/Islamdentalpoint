@@ -10,7 +10,7 @@ export const DOCTOR = {
   shortName: 'Dr. Rasel',
   clinicName: 'Islam Dental Point',
   address: '768 Dhonia - Dholaipar Rd, Dania, Dhaka',
-  hours: 'Daily 5:00 PM – 10:00 PM (Tuesday Peak Express Slots)',
+  hours: 'Sat–Thu 5:00 PM – 10:00 PM (Friday Weekly Off)',
   phoneRaw: '01784676307',
   phoneIntl: '+8801784676307',
   phoneDisplay: '+880 1784-676307',
@@ -64,13 +64,67 @@ export const TUESDAY_RUSH_SLOTS = [
   { value: '21:45', label: '9:45 PM', short: '9:45' }
 ];
 
+export const DEFAULT_CHAMBER_HOURS = { start: '17:00', end: '22:00' };
+
 export function isTuesday(isoDate) {
   if (!isoDate) return false;
   return new Date(isoDate + 'T12:00:00').getDay() === 2;
 }
 
-export function getSlotsForDate(isoDate) {
-  return isTuesday(isoDate) ? TUESDAY_RUSH_SLOTS : REGULAR_SLOTS;
+export function isFriday(isoDate) {
+  if (!isoDate) return false;
+  return new Date(isoDate + 'T12:00:00').getDay() === 5;
+}
+
+export function timeToMinutes(hhmm) {
+  if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return 17 * 60;
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+export function minutesToHHMM(totalMins) {
+  const h = Math.floor(totalMins / 60) % 24;
+  const m = totalMins % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+export function getHoursForDate(isoDate, scheduleCfg = null) {
+  const def = scheduleCfg?.default || DEFAULT_CHAMBER_HOURS;
+  const custom = isoDate && scheduleCfg?.dates?.[isoDate] ? scheduleCfg.dates[isoDate] : null;
+  const start = custom?.start || def.start || DEFAULT_CHAMBER_HOURS.start;
+  const end = custom?.end || def.end || DEFAULT_CHAMBER_HOURS.end;
+  return { start, end, isCustom: Boolean(custom) };
+}
+
+export function generateSlotsForRange(startHHMM = '17:00', endHHMM = '22:00', stepMins = 30) {
+  const startM = timeToMinutes(startHHMM);
+  let endM = timeToMinutes(endHHMM);
+  if (endM <= startM) endM = startM + stepMins;
+  const slots = [];
+  for (let m = startM; m < endM; m += stepMins) {
+    const value = minutesToHHMM(m);
+    slots.push({
+      value,
+      label: formatTimeSlot(value),
+      short: shortTimeSlot(value)
+    });
+  }
+  return slots.length ? slots : REGULAR_SLOTS;
+}
+
+export function getSlotsForDate(isoDate, scheduleCfg = null) {
+  const { start, end } = getHoursForDate(isoDate, scheduleCfg);
+  const step = isTuesday(isoDate) ? 15 : 30;
+  return generateSlotsForRange(start, end, step);
+}
+
+export function getHourOptionsList() {
+  const opts = [];
+  for (let m = 8 * 60; m <= 23 * 60 + 30; m += 30) {
+    const val = minutesToHHMM(m);
+    opts.push({ value: val, label: formatTimeSlot(val) });
+  }
+  return opts;
 }
 
 export const TEETH_UPPER = [18, 17, 16, 15, 14, 13, 12, 11, 21, 22, 23, 24, 25, 26, 27, 28];

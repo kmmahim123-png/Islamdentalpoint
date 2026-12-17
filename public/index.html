@@ -10,7 +10,18 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
+  <script>
+    (function () {
+      var p = new URLSearchParams(window.location.search);
+      var standalone =
+        (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+        window.navigator.standalone === true;
+      if (p.get('mode') === 'admin' || standalone) {
+        document.documentElement.classList.add('boot-admin');
+      }
+    })();
+  </script>
 </head>
 <body id="top">
   <!-- DentalOne Animated SVG Stroke-Draw Preloader -->
@@ -62,7 +73,7 @@
     <div class="container">
       <div class="glass-nav-pill">
         <a href="#top" class="brand" id="brandHomeBtn">
-          <span class="brand-orb" aria-hidden="true">
+          <span class="brand-orb" id="brandToothIcon" aria-hidden="true">
             <svg viewBox="0 0 36 36" fill="none">
               <path d="M11.5 7.5C8.5 7.5 6.5 10.2 6.5 13.8C6.5 18.2 8.7 21.8 10.2 27.2C10.9 29.7 12.6 29.9 13.6 27.6L15.6 22.8C16.3 21.1 19.7 21.1 20.4 22.8L22.4 27.6C23.4 29.9 25.1 29.7 25.8 27.2C27.3 21.8 29.5 18.2 29.5 13.8C29.5 10.2 27.5 7.5 24.5 7.5C21.8 7.5 19.9 9 18 9C16.1 9 14.2 7.5 11.5 7.5Z" fill="currentColor"/>
             </svg>
@@ -81,7 +92,6 @@
         </nav>
 
         <div class="header-actions">
-          <button type="button" class="btn-glass-sm" id="openAdminBtn">Doctor App</button>
           <a href="#booking" class="d1-pill d1-dark d1-compact header-book-btn">
             <span class="d1-pill-inner">
               <span>Book Now</span>
@@ -424,7 +434,10 @@
           </div>
 
           <div id="publicTuesdayBadge" class="tuesday-pill-banner hidden">
-            🔥 Tuesday Peak Day — 15-min Express Slots enabled (20 slots)
+            🔥 Tuesday Peak Day — 15-min Express Slots enabled
+          </div>
+          <div id="publicFridayOffBanner" class="friday-off-banner hidden">
+            🚫 Friday is Doctor's Weekly Off — Online booking is closed on Fridays. Please choose another date.
           </div>
 
           <div class="field">
@@ -472,7 +485,6 @@
         <div class="footer-links">
           <a href="tel:+8801784676307">📞 +880 1784-676307</a>
           <a href="https://maps.app.goo.gl/cHWpYoLixBeQ1SYP9" target="_blank" rel="noopener">📍 Google Maps</a>
-          <button type="button" class="footer-admin-link" id="footerAdminBtn">Doctor App</button>
         </div>
       </div>
     </footer>
@@ -505,6 +517,9 @@
         </nav>
 
         <div class="zen-top-actions">
+          <button type="button" class="zen-icon-btn zen-bell-btn" id="openReminderBtn" title="Today's Appointment Reminders">
+            🔔<span class="bell-badge hidden" id="reminderBadgeCount">0</span>
+          </button>
           <button type="button" class="zen-icon-btn zen-install-btn" id="adminInstallPwaBtn" title="Install Doctor App">
             ⬇ <span>App</span>
           </button>
@@ -518,7 +533,22 @@
     <div class="container zen-body">
       <!-- ==================== VIEW 1: ZEN HOME ==================== -->
       <div class="zen-panel active" id="apanel-home">
-        <!-- 1. Hero Card: Today Serial Count + 7-Day Weekly Bar Graph (Tuesday Highlighted!) -->
+        <!-- Daily In-App Reminder Notification Banner -->
+        <div id="dailyReminderBanner" class="reminder-alert-banner hidden">
+          <div class="rab-left">
+            <span class="rab-icon">🔔</span>
+            <div>
+              <strong id="rabTitle">Today's Appointments Reminder</strong>
+              <small id="rabSub">Tap to review patients and send reminder SMS</small>
+            </div>
+          </div>
+          <div class="rab-actions">
+            <button type="button" class="btn-blue-solid btn-sm" id="rabOpenBtn">Review &amp; Send SMS</button>
+            <button type="button" class="zn-btn" id="rabDismissBtn" title="Dismiss">✕</button>
+          </div>
+        </div>
+
+        <!-- 1. Hero Card: Today Serial Count + 7-Day Weekly Bar Graph (Today First!) -->
         <div class="zen-hero-card dw-home-hero" id="zenHeroCard">
           <div class="zen-hero-left">
             <div class="zen-count-block">
@@ -548,11 +578,15 @@
             </div>
           </div>
 
-          <!-- Interactive 7-Day Weekly Patient Graph (Tuesday in distinct Peak Amber color!) -->
+          <!-- Interactive 7-Day Upcoming Patient Graph (Today First & Prominent!) -->
           <div class="weekly-bars-wrap">
             <div class="wb-head">
-              <span>This Week</span>
-              <span class="tue-legend"><i></i> Tue Peak</span>
+              <span>Upcoming 7 Days</span>
+              <div class="wb-legends">
+                <span class="today-legend"><i></i> Today</span>
+                <span class="tue-legend"><i></i> Tue</span>
+                <span class="fri-legend"><i></i> Fri Off</span>
+              </div>
             </div>
             <div class="weekly-bars-grid" id="weeklyPatientGraph"></div>
           </div>
@@ -571,18 +605,44 @@
           </div>
         </div>
 
-        <!-- 2. Front-Screen Visual Free vs Booked Time Slots -->
+        <!-- 2. Front-Screen Visual Free vs Booked Time Slots + Chamber Sitting Hours -->
         <div class="zen-card zen-slots-card">
           <div class="zen-card-head">
             <div class="zen-head-title">
               <span class="dot-indicator" id="zenSlotDot"></span>
               <strong id="zenSlotsTitle">Today's Slots</strong>
+              <span id="zenFridayAdminBadge" class="z-pill z-pill-off hidden">Fri Off • Admin Only</span>
             </div>
-            <div class="slot-legend-mini">
-              <i class="dot-free"></i> Open <span id="zenFreeSlotsCount">(0)</span> &nbsp;
-              <i class="dot-booked"></i> Booked <span id="zenBookedSlotsCount">(0)</span>
+            <div class="zen-slots-head-right">
+              <button type="button" class="hours-pill-btn" id="toggleHoursEditorBtn" title="Set sitting hours for this day">
+                🕔 <span id="dayHoursDisplay">5:00 PM – 10:00 PM</span> ✎
+              </button>
+              <div class="slot-legend-mini">
+                <i class="dot-free"></i> Open <span id="zenFreeSlotsCount">(0)</span> &nbsp;
+                <i class="dot-booked"></i> Booked <span id="zenBookedSlotsCount">(0)</span>
+              </div>
             </div>
           </div>
+
+          <!-- Inline Chamber Sitting Hours Editor -->
+          <div id="dayHoursEditor" class="day-hours-editor hidden">
+            <div class="dhe-row">
+              <div class="dhe-field">
+                <label for="dayHourStart">From</label>
+                <select id="dayHourStart"></select>
+              </div>
+              <div class="dhe-field">
+                <label for="dayHourEnd">To</label>
+                <select id="dayHourEnd"></select>
+              </div>
+              <div class="dhe-actions">
+                <button type="button" class="btn-blue-solid btn-sm" id="saveDayHoursBtn">Save Day</button>
+                <button type="button" class="btn-ice-pill btn-sm" id="saveDefaultHoursBtn">Set Default</button>
+                <button type="button" class="zn-btn" id="resetDayHoursBtn" title="Reset to default">↺</button>
+              </div>
+            </div>
+          </div>
+
           <div class="zen-slots-grid" id="homeSlotBoard"></div>
         </div>
 
@@ -690,36 +750,34 @@
       <!-- ==================== VIEW 3: SETTINGS (SMS, PRICING, NOTICE) ==================== -->
       <div class="zen-panel" id="apanel-more">
         <div class="zen-settings-grid">
-          <!-- BulkSMSBD Gateway & Live Balance -->
+          <!-- Monthly SMS Summary & Daily Reminder Time -->
           <div class="zen-card">
             <div class="zen-card-head">
-              <strong>📩 BulkSMSBD Gateway</strong>
+              <strong>📩 Monthly SMS Summary</strong>
               <span id="smsBalanceBadge" class="z-pill z-pill-ok">Live • Checking...</span>
             </div>
-            <form id="smsConfigForm" class="compact-form">
-              <div class="form-row-2">
-                <div class="field">
-                  <label>Provider</label>
-                  <select id="smsProvider">
-                    <option value="bulksmsbd">BulkSMSBD</option>
-                    <option value="smsnetbd">Alpha SMS</option>
-                    <option value="greenweb">GreenWeb BD</option>
-                  </select>
-                </div>
-                <div class="field">
-                  <label>Sender ID</label>
-                  <input type="text" id="smsSenderId" placeholder="8809617645780" />
-                </div>
+            <div class="sms-summary-month" id="smsMonthLabel">This Month</div>
+            <div class="sms-kpi-grid">
+              <div class="sms-kpi-box">
+                <small>SMS Sent (This Month)</small>
+                <strong id="smsMonthCount">0</strong>
+                <span>Rate: ৳0.40 / SMS</span>
               </div>
-              <div class="field">
-                <label>API Key Override (Optional — already set on server)</label>
-                <input type="password" id="smsApiKey" placeholder="Leave blank to use active server key" />
+              <div class="sms-kpi-box sms-kpi-cost">
+                <small>Total SMS Cost</small>
+                <strong id="smsMonthCost">৳0.00</strong>
+                <span>Per SMS ৳0.40</span>
               </div>
-              <div class="btn-row-wrap">
-                <button type="submit" class="btn-blue-solid btn-sm">Save</button>
-                <button type="button" class="btn-ice-pill btn-sm" id="testSmsBtn">Send Test SMS</button>
+            </div>
+            <hr class="divider" />
+            <div class="reminder-time-row">
+              <div class="field" style="margin:0;flex:1;">
+                <label for="reminderTimeInput">🔔 Daily Reminder Alert Time</label>
+                <input type="time" id="reminderTimeInput" value="10:00" />
               </div>
-            </form>
+              <button type="button" class="btn-blue-solid btn-sm" id="saveReminderTimeBtn">Save Time</button>
+              <button type="button" class="btn-ice-pill btn-sm" id="testSmsBtn">Test SMS</button>
+            </div>
           </div>
 
           <!-- Homepage Notice & Date Archive -->
@@ -881,10 +939,16 @@
               <input type="text" id="edDueDisplay" readonly class="readonly-due" value="৳500" />
             </div>
           </div>
-          <div class="form-row-2">
+          <div class="form-row-3">
             <div class="field" style="margin-bottom:0;">
-              <label>Next Visit Date</label>
+              <label>Next Visit Date (Auto-Books)</label>
               <input type="date" id="edNextDate" />
+            </div>
+            <div class="field" style="margin-bottom:0;">
+              <label>Next Visit Time</label>
+              <select id="edNextTime">
+                <option value="17:00">5:00 PM</option>
+              </select>
             </div>
             <div class="field" style="margin-bottom:0;">
               <label>Next Visit Note</label>
@@ -960,6 +1024,34 @@
     </div>
   </div>
 
+  <!-- 5. Daily Appointment Reminder SMS Modal -->
+  <div class="modal-backdrop hidden no-print" id="dailyReminderModal">
+    <div class="modal-box modal-md spring-pop">
+      <div class="modal-head">
+        <h3 id="reminderModalTitle">🔔 Today's Appointment Reminders</h3>
+        <button type="button" class="modal-close" data-close="dailyReminderModal">✕</button>
+      </div>
+      <div class="reminder-modal-body">
+        <div class="reminder-summary-bar">
+          <span id="reminderCountSummary">0 appointments today</span>
+          <label class="reminder-select-all">
+            <input type="checkbox" id="reminderSelectAll" checked />
+            <span>Select All</span>
+          </label>
+        </div>
+        <div id="reminderPatientList" class="reminder-patient-list"></div>
+        <div class="field" style="margin-top:0.75rem;margin-bottom:0.4rem;">
+          <label for="reminderSmsTemplate">Reminder SMS Message ({name}, {time}, {serial})</label>
+          <textarea id="reminderSmsTemplate" rows="2">Dear {name}, reminder: you have a dental appointment today at Islam Dental Point (Dr. Rasel) at {time}, Serial #{serial}. Call: 01784676307</textarea>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn-ice-pill" id="reminderLaterBtn">Later</button>
+          <button type="button" class="btn-blue-solid" id="sendDailyRemindersBtn">📩 Send Reminder SMS</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toastBox" class="toast hidden no-print"></div>
 
@@ -982,6 +1074,6 @@
   <!-- Printable A4 Prescription Pad -->
   <section id="printPad" class="print-only"></section>
 
-  <script type="module" src="/app.js?v=6"></script>
+  <script type="module" src="/app.js?v=7"></script>
 </body>
 </html>

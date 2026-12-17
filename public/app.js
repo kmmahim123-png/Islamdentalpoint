@@ -1,8 +1,12 @@
 import {
   sb,
   DOCTOR,
+  DEFAULT_CHAMBER_HOURS,
   getSlotsForDate,
+  getHoursForDate,
+  getHourOptionsList,
   isTuesday,
+  isFriday,
   TEETH_UPPER,
   TEETH_LOWER,
   TOOTH_STATES,
@@ -12,11 +16,13 @@ import {
   formatBdt,
   formatTimeSlot,
   shortTimeSlot
-} from './data.js?v=6';
+} from './data.js?v=7';
 
 const PRIMARY_CHAMBER_ID = 'islam-dental';
 const SYSTEM_NOTES_PHONE = '__DOCTOR_NOTES__';
 const SYSTEM_NOTES_DATE = '2099-12-31';
+const SCHEDULE_PREFIX = 'SCHEDULE_JSON:';
+const SMS_RATE_BDT = 0.4;
 
 let revealObserver = null;
 let activeReviewIdx = 0;
@@ -69,6 +75,13 @@ const state = {
     senderId: '8809617645780',
     apiKey: ''
   },
+  smsLogs: JSON.parse(localStorage.getItem('dr_rasel_sms_logs') || '[]'),
+  scheduleConfig: JSON.parse(localStorage.getItem('dr_rasel_schedule_cfg') || 'null') || {
+    default: { ...DEFAULT_CHAMBER_HOURS },
+    dates: {}
+  },
+  reminderTime: localStorage.getItem('dr_rasel_reminder_time') || '10:00',
+  reminderTimerId: null,
   modalBookedSlots: new Set(),
   editingOriginalSlot: '',
   activeClinicalAppt: null,
@@ -121,8 +134,66 @@ function unlockAdminPwa() {
   }
 }
 
+/* ==================== SCHEDULE & MONTHLY SMS TRACKING ==================== */
+function parseScheduleFromClinicState(cs) {
+  const raw = cs?.ivr_script_bn || '';
+  if (typeof raw === 'string' && raw.startsWith(SCHEDULE_PREFIX)) {
+    try {
+      const parsed = JSON.parse(raw.slice(SCHEDULE_PREFIX.length));
+      if (parsed && typeof parsed === 'object') {
+        state.scheduleConfig = {
+          default: parsed.default || { ...DEFAULT_CHAMBER_HOURS },
+          dates: parsed.dates || {}
+        };
+        localStorage.setItem('dr_rasel_schedule_cfg', JSON.stringify(state.scheduleConfig));
+      }
+    } catch (_) {}
+  }
+}
+
+function formatHoursRange(start, end) {
+  return `${formatTimeSlot(start)} – ${formatTimeSlot(end)}`;
+}
+
+function recordSmsSent({ to = '', type = 'booking' } = {}) {
+  const iso = todayIso();
+  state.smsLogs.push({
+    id: 's_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5),
+    month: iso.slice(0, 7),
+    date: iso,
+    to: String(to || ''),
+    type
+  });
+  // Keep last 1500 entries so vault stays compact
+  if (state.smsLogs.length > 1500) {
+    state.smsLogs = state.smsLogs.slice(-1500);
+  }
+  localStorage.setItem('dr_rasel_sms_logs', JSON.stringify(state.smsLogs));
+  if (state.isAdminUnlocked) {
+    renderMonthlySmsSummary();
+    persistNotesAndSmsToCloud().catch(() => {});
+  }
+}
+
+function getMonthlySmsStats() {
+  const curMonth = todayIso().slice(0, 7);
+  const count = state.smsLogs.filter((entry) => entry && entry.month === curMonth).length;
+  const cost = Number((count * SMS_RATE_BDT).toFixed(2));
+  return { curMonth, count, cost };
+}
+
+function renderMonthlySmsSummary() {
+  const { curMonth, count, cost } = getMonthlySmsStats();
+  const [yr, mo] = curMonth.split('-');
+  const monthLabel = `${MONTHS_SHORT[Math.max(0, Number(mo) - 1)] || mo} ${yr}`;
+  if ($('smsMonthLabel')) $('smsMonthLabel').textContent = `Month: ${monthLabel}`;
+  if ($('smsMonthCount')) $('smsMonthCount').textContent = String(count);
+  if ($('smsMonthCost')) $('smsMonthCost').textContent = `৳${cost.toFixed(2)}`;
+  if ($('reminderTimeInput')) $('reminderTimeInput').value = state.reminderTime || '10:00';
+}
+
 /* ==================== BULKSMSBD DISPATCH & LIVE BALANCE ==================== */
-async function sendBookingSms({ phone, patientName, date, time, serialNo, customMessage }) {
+async function sendBookingSms({ phone, patientName, date, time, serialNo, customMessage, smsType = 'booking' }) {
   try {
     const res = await fetch('/api/sms', {
       method: 'POST',
@@ -140,7 +211,11 @@ async function sendBookingSms({ phone, patientName, date, time, serialNo, custom
         provider: state.smsConfig.provider || 'bulksmsbd'
       })
     });
-    return await res.json();
+    const json = await res.json();
+    if (json?.ok) {
+      recordSmsSent({ to: phone, type: smsType });
+    }
+    return json;
   } catch (err) {
     return { ok: false, error: err.message };
   }
@@ -366,11 +441,26 @@ function renderBookingSelectors() {
     .join('');
   if (prevSv) svSelect.value = prevSv;
 
-  if (!$('bkDate').value) $('bkDate').value = todayIso();
+  if (!$('bkDate').value) {
+    const defDate = todayIso();
+    $('bkDate').value = isFriday(defDate) ? shiftIsoDate(defDate, 1) : defDate;
+  }
   const dateVal = $('bkDate').value;
-  const slots = getSlotsForDate(dateVal);
+  const isFri = isFriday(dateVal);
 
-  $('publicTuesdayBadge').classList.toggle('hidden', !isTuesday(dateVal));
+  $('publicFridayOffBanner')?.classList.toggle('hidden', !isFri);
+  $('publicTuesdayBadge').classList.toggle('hidden', isFri || !isTuesday(dateVal));
+
+  if (isFri) {
+    $('bkTime').value = '';
+    $('bkTimeSlots').innerHTML =
+      '<div class="muted-sm" style="grid-column:1/-1;text-align:center;padding:0.65rem;color:#BE123C;font-weight:600;">Chamber closed on Friday (Weekly Off). Please pick Saturday–Thursday.</div>';
+    $('allSlotsFullMsg')?.classList.add('hidden');
+    if ($('bkSubmitBtn')) $('bkSubmitBtn').disabled = true;
+    return;
+  }
+
+  const slots = getSlotsForDate(dateVal, state.scheduleConfig);
 
   let curSlot = $('bkTime').value || slots[0].value;
   if (!slots.some((s) => s.value === curSlot) || state.bookedSlots.has(curSlot)) {
@@ -425,7 +515,10 @@ async function loadPublicData() {
   ]);
 
   if (svRes.data) state.services = svRes.data;
-  if (csRes.data) state.clinicState = csRes.data;
+  if (csRes.data) {
+    state.clinicState = csRes.data;
+    parseScheduleFromClinicState(csRes.data);
+  }
 
   const qRes = await sb.rpc('get_queue_summary', {
     p_date: todayIso(),
@@ -446,7 +539,9 @@ function setupRealtime() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'clinic_state' }, (payload) => {
       if (payload.new) {
         state.clinicState = payload.new;
+        parseScheduleFromClinicState(payload.new);
         renderLiveStatus();
+        renderBookingSelectors();
       }
       clearTimeout(realtimeDebounceTimer);
       const jitter = 600 + Math.floor(Math.random() * 1200);
@@ -468,6 +563,10 @@ function setupRealtime() {
 
 async function handlePublicBooking(e) {
   e.preventDefault();
+  if (isFriday($('bkDate').value)) {
+    showToast("Friday is Doctor's Weekly Off. Please select another date.");
+    return;
+  }
   const btn = $('bkSubmitBtn');
   const lbl = $('bkSubmitLabel');
   const enteredPhone = $('bkPhone').value.trim();
@@ -602,12 +701,19 @@ async function attemptAdminLogin(pass, silent = false) {
 }
 
 function showAdminScreen(show) {
+  document.documentElement.classList.remove('boot-admin');
   $('publicView').classList.toggle('hidden', show);
   $('siteHeader').classList.toggle('hidden', show);
   $('topRibbon').classList.toggle('hidden', show);
   // Hide floating WhatsApp button inside Doctor Admin Panel!
   $('publicWhatsappFloat').classList.toggle('hidden', show);
   $('adminView').classList.toggle('hidden', !show);
+  if (show) {
+    startReminderWatcher();
+  } else if (state.reminderTimerId) {
+    clearInterval(state.reminderTimerId);
+    state.reminderTimerId = null;
+  }
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
@@ -631,6 +737,19 @@ async function loadAdminDashboard(silent = false) {
       state.smsConfig = { ...state.smsConfig, ...sysRow.prescription.sms_cfg };
       localStorage.setItem('dr_rasel_sms_cfg', JSON.stringify(state.smsConfig));
     }
+    if (Array.isArray(sysRow.prescription?.sms_logs)) {
+      // Merge cloud logs with any local-only logs (e.g. from public booking on this device)
+      const byId = new Map();
+      [...sysRow.prescription.sms_logs, ...state.smsLogs].forEach((entry) => {
+        if (entry && entry.id) byId.set(entry.id, entry);
+      });
+      state.smsLogs = Array.from(byId.values()).slice(-1500);
+      localStorage.setItem('dr_rasel_sms_logs', JSON.stringify(state.smsLogs));
+    }
+    if (sysRow.prescription?.reminder_time) {
+      state.reminderTime = sysRow.prescription.reminder_time;
+      localStorage.setItem('dr_rasel_reminder_time', state.reminderTime);
+    }
   }
 
   state.appointments = rawAppts.filter((a) => a.patient_phone !== SYSTEM_NOTES_PHONE);
@@ -639,18 +758,24 @@ async function loadAdminDashboard(silent = false) {
     (d) => d.appointment_date !== SYSTEM_NOTES_DATE && Number(d.total_count) > 0
   );
   state.services = data.services || [];
-  if (data.clinic_state) state.clinicState = data.clinic_state;
+  if (data.clinic_state) {
+    state.clinicState = data.clinic_state;
+    parseScheduleFromClinicState(data.clinic_state);
+  }
 
   renderZenHome();
   renderDoctorNotes();
   renderAdminFinance();
   renderAdminSettings();
+  updateReminderBellAndBanner();
   fetchSmsBalance();
 }
 
 async function persistNotesAndSmsToCloud() {
   localStorage.setItem('dr_rasel_notes_cache', JSON.stringify(state.doctorNotes));
   localStorage.setItem('dr_rasel_sms_cfg', JSON.stringify(state.smsConfig));
+  localStorage.setItem('dr_rasel_sms_logs', JSON.stringify(state.smsLogs));
+  localStorage.setItem('dr_rasel_reminder_time', state.reminderTime);
   if (!state.adminPass) return;
 
   const { data } = await sb.rpc('admin_upsert_appointment', {
@@ -669,11 +794,121 @@ async function persistNotesAndSmsToCloud() {
       skip_auto_tx: true,
       prescription: {
         notes: state.doctorNotes,
-        sms_cfg: state.smsConfig
+        sms_cfg: state.smsConfig,
+        sms_logs: state.smsLogs,
+        reminder_time: state.reminderTime
       }
     }
   });
   if (data?.id) state.notesRecordId = data.id;
+}
+
+/* ==================== DAILY IN-APP APPOINTMENT REMINDERS ==================== */
+function getTodayReminderPatients() {
+  const today = todayIso();
+  return state.appointments
+    .filter((a) => a.appointment_date === today && a.status !== 'cancelled' && a.patient_phone)
+    .sort((a, b) => Number(a.serial_no || 0) - Number(b.serial_no || 0));
+}
+
+function getCurrentHHMM() {
+  const now = new Date();
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+}
+
+function updateReminderBellAndBanner() {
+  const today = todayIso();
+  const patients = getTodayReminderPatients();
+  const badge = $('reminderBadgeCount');
+  if (badge) {
+    badge.textContent = String(patients.length);
+    badge.classList.toggle('hidden', patients.length === 0);
+  }
+
+  const banner = $('dailyReminderBanner');
+  if (!banner) return;
+
+  const alreadySent = localStorage.getItem(`dr_rasel_reminder_sent_${today}`) === '1';
+  const dismissed = localStorage.getItem(`dr_rasel_reminder_dismissed_${today}`) === '1';
+  const targetTime = state.reminderTime || '10:00';
+  const isTimeReached = getCurrentHHMM() >= targetTime;
+
+  if (patients.length > 0 && isTimeReached && !alreadySent) {
+    if ($('rabTitle')) {
+      $('rabTitle').textContent = `Today: ${patients.length} Appointment${patients.length > 1 ? 's' : ''} Scheduled`;
+    }
+    if ($('rabSub')) {
+      $('rabSub').textContent = `Daily reminder (${formatTimeSlot(targetTime)}) — Tap to review & send SMS`;
+    }
+    banner.classList.toggle('hidden', dismissed);
+
+    const autoOpened = localStorage.getItem(`dr_rasel_reminder_auto_${today}`) === '1';
+    if (!autoOpened && !dismissed && state.isAdminUnlocked) {
+      localStorage.setItem(`dr_rasel_reminder_auto_${today}`, '1');
+      openDailyReminderModal();
+    }
+  } else {
+    banner.classList.add('hidden');
+  }
+}
+
+function startReminderWatcher() {
+  if (state.reminderTimerId) clearInterval(state.reminderTimerId);
+  state.reminderTimerId = setInterval(() => {
+    if (state.isAdminUnlocked) updateReminderBellAndBanner();
+  }, 60000);
+}
+
+function syncReminderSelectedCount() {
+  const boxes = Array.from(document.querySelectorAll('#reminderPatientList input[type="checkbox"]'));
+  const checked = boxes.filter((b) => b.checked).length;
+  if ($('reminderSelectAll')) {
+    $('reminderSelectAll').checked = boxes.length > 0 && checked === boxes.length;
+  }
+  const sendBtn = $('sendDailyRemindersBtn');
+  if (sendBtn) {
+    sendBtn.disabled = checked === 0;
+    sendBtn.textContent = `📩 Send Reminder SMS (${checked})`;
+  }
+}
+
+function openDailyReminderModal() {
+  const today = todayIso();
+  const patients = getTodayReminderPatients();
+  if ($('reminderModalTitle')) {
+    $('reminderModalTitle').textContent = `🔔 Today's Reminders (${today})`;
+  }
+  if ($('reminderCountSummary')) {
+    $('reminderCountSummary').textContent = `${patients.length} appointment${patients.length === 1 ? '' : 's'} today`;
+  }
+
+  const listEl = $('reminderPatientList');
+  if (!patients.length) {
+    listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:1rem 0;">No appointments scheduled for today (${today}).</div>`;
+  } else {
+    listEl.innerHTML = patients
+      .map(
+        (p) => `
+        <label class="reminder-item">
+          <div class="reminder-item-left">
+            <input type="checkbox" class="rem-patient-chk" data-rem-id="${p.id}" checked />
+            <div class="reminder-item-info">
+              <strong>#${p.serial_no} ${escapeHtml(p.patient_name)}</strong>
+              <small>🕔 ${escapeHtml(formatTimeSlot(p.appointment_time))} • 📞 ${escapeHtml(p.patient_phone)}</small>
+            </div>
+          </div>
+          <span class="z-pill">${escapeHtml(p.service_name || 'Visit')}</span>
+        </label>`
+      )
+      .join('');
+
+    listEl.querySelectorAll('.rem-patient-chk').forEach((chk) => {
+      chk.addEventListener('change', syncReminderSelectedCount);
+    });
+  }
+
+  syncReminderSelectedCount();
+  $('dailyReminderModal').classList.remove('hidden');
 }
 
 /* ==================== ZEN HOME: WEEKLY GRAPH, TUESDAY PEAK MODE & SLOTS ==================== */
@@ -681,13 +916,11 @@ function renderWeeklyPatientGraph(focusIso) {
   const wrap = $('weeklyPatientGraph');
   if (!wrap) return;
 
-  // Build Sat -> Fri week containing focusIso (Bangladesh standard clinic week!)
-  const focusDateObj = new Date(focusIso + 'T12:00:00');
-  const dayOfWeek = focusDateObj.getDay(); // 0=Sun..6=Sat
-  const offsetToSat = dayOfWeek === 6 ? 0 : -(dayOfWeek + 1);
+  // Always start with TODAY as the 1st prominent bar, followed by the next 6 upcoming days!
+  const today = todayIso();
   const weekDays = [];
   for (let i = 0; i < 7; i++) {
-    const iso = shiftIsoDate(focusIso, offsetToSat + i);
+    const iso = shiftIsoDate(today, i);
     const dObj = new Date(iso + 'T12:00:00');
     const count = state.appointments.filter(
       (a) => a.appointment_date === iso && a.status !== 'cancelled'
@@ -695,7 +928,10 @@ function renderWeeklyPatientGraph(focusIso) {
     weekDays.push({
       iso,
       dayName: DAYS_SHORT[dObj.getDay()],
+      dateShort: `${dObj.getDate()} ${MONTHS_SHORT[dObj.getMonth()]}`,
+      isToday: i === 0,
       isTue: dObj.getDay() === 2,
+      isFri: dObj.getDay() === 5,
       count
     });
   }
@@ -704,19 +940,23 @@ function renderWeeklyPatientGraph(focusIso) {
 
   wrap.innerHTML = weekDays
     .map((d) => {
-      const pct = d.count === 0 ? 10 : Math.max(22, Math.round((d.count / maxCount) * 100));
+      const pct = d.count === 0 ? 12 : Math.max(24, Math.round((d.count / maxCount) * 100));
       const cls = [
         'wb-col',
+        d.isToday ? 'is-today' : '',
         d.isTue ? 'is-tuesday' : '',
+        d.isFri ? 'is-friday' : '',
         d.iso === focusIso ? 'is-selected' : ''
       ]
         .filter(Boolean)
         .join(' ');
       return `
-        <button type="button" class="${cls}" data-week-iso="${d.iso}" title="${d.dayName} (${d.iso}): ${d.count} patients">
+        <button type="button" class="${cls}" data-week-iso="${d.iso}" title="${d.dayName}, ${d.dateShort}: ${d.count} patients${d.isFri ? ' (Friday Off — Admin booking only)' : ''}">
           <span class="wb-count">${d.count}</span>
           <span class="wb-track"><span class="wb-fill" style="height:${pct}%"></span></span>
           <span class="wb-day">${d.dayName}</span>
+          <span class="wb-date">${d.dateShort}</span>
+          ${d.isFri ? '<span class="wb-off-tag">OFF</span>' : ''}
         </button>`;
     })
     .join('');
@@ -737,7 +977,9 @@ function renderZenHome() {
   const cs = state.clinicState;
   const focus = state.focusDate || todayIso();
   const isTue = isTuesday(focus);
-  const slots = getSlotsForDate(focus);
+  const isFri = isFriday(focus);
+  const slots = getSlotsForDate(focus, state.scheduleConfig);
+  const dayHours = getHoursForDate(focus, state.scheduleConfig);
 
   $('adminQueueStatus').value = cs.queue_status || 'open';
   $('adminCurrentSerialVal').textContent = '#' + String(cs.current_serial || 1).padStart(2, '0');
@@ -750,7 +992,19 @@ function renderZenHome() {
 
   $('zenTodayCount').textContent = String(focusAppts.length);
   const dayName = DAYS_SHORT[new Date(focus + 'T12:00:00').getDay()];
-  $('zenDayLabelPill').textContent = isTue ? '🔥 Tuesday Peak' : `${dayName} Patients`;
+  $('zenDayLabelPill').textContent = isTue
+    ? '🔥 Tuesday Peak'
+    : isFri
+      ? 'Fri Off (Admin)'
+      : `${dayName} Patients`;
+
+  if ($('zenFridayAdminBadge')) {
+    $('zenFridayAdminBadge').classList.toggle('hidden', !isFri);
+  }
+  if ($('dayHoursDisplay')) {
+    $('dayHoursDisplay').textContent =
+      formatHoursRange(dayHours.start, dayHours.end) + (dayHours.isCustom ? ' • Custom' : '');
+  }
 
   renderWeeklyPatientGraph(focus);
 
@@ -980,7 +1234,7 @@ async function refreshModalBookedSlots() {
 
 function renderModalSlotGrid() {
   const dt = $('edDate').value || todayIso();
-  const slots = getSlotsForDate(dt);
+  const slots = getSlotsForDate(dt, state.scheduleConfig);
   let cur = $('edTime').value || slots[0].value;
   if (!slots.some((s) => s.value === cur) || state.modalBookedSlots.has(cur)) {
     const free = slots.find((s) => !state.modalBookedSlots.has(s.value));
@@ -1007,11 +1261,39 @@ function renderModalSlotGrid() {
   });
 }
 
+function populateNextVisitTimeSlots(nextDateIso, preferredTime = '') {
+  const sel = $('edNextTime');
+  if (!sel) return;
+  const slots = getSlotsForDate(nextDateIso || todayIso(), state.scheduleConfig);
+  const bookedOnNext = new Set(
+    nextDateIso
+      ? state.appointments
+          .filter((a) => a.appointment_date === nextDateIso && a.status !== 'cancelled')
+          .map((a) => a.appointment_time)
+      : []
+  );
+
+  sel.innerHTML = slots
+    .map((s) => {
+      const taken = bookedOnNext.has(s.value) && s.value !== preferredTime;
+      return `<option value="${s.value}">${s.label}${taken ? ' (Booked)' : ''}</option>`;
+    })
+    .join('');
+
+  if (preferredTime && slots.some((s) => s.value === preferredTime)) {
+    sel.value = preferredTime;
+  } else {
+    const firstFree = slots.find((s) => !bookedOnNext.has(s.value));
+    sel.value = firstFree ? firstFree.value : slots[0]?.value || '17:00';
+  }
+}
+
 async function openApptEditModal(appt = null, preset = {}) {
   $('edServicesDatalist').innerHTML = state.services
     .map((s) => `<option value="${escapeHtml(s.title_en || s.title_bn)}"></option>`)
     .join('');
 
+  let preferredNextTime = '';
   if (appt) {
     $('apptModalTitle').textContent = `${appt.patient_name} (#${appt.serial_no})`;
     $('edApptId').value = appt.id;
@@ -1030,6 +1312,17 @@ async function openApptEditModal(appt = null, preset = {}) {
     $('edNotes').value = appt.notes || '';
     $('edSendSmsCheck').checked = false;
     $('edDeleteBtn').classList.remove('hidden');
+
+    if (appt.next_visit_date) {
+      const existingNext = state.appointments.find(
+        (x) =>
+          x.id !== appt.id &&
+          x.appointment_date === appt.next_visit_date &&
+          x.patient_phone === appt.patient_phone &&
+          x.status !== 'cancelled'
+      );
+      if (existingNext) preferredNextTime = existingNext.appointment_time;
+    }
   } else {
     $('apptModalTitle').textContent = preset.walkin ? '🔥 Tuesday Express Walk-in' : '+ New Appointment';
     $('adminApptForm').reset();
@@ -1045,6 +1338,7 @@ async function openApptEditModal(appt = null, preset = {}) {
     $('edDeleteBtn').classList.add('hidden');
   }
 
+  populateNextVisitTimeSlots($('edNextDate').value, preferredNextTime);
   syncDueCalc();
   $('apptEditModal').classList.remove('hidden');
   await refreshModalBookedSlots();
@@ -1263,8 +1557,7 @@ function renderAdminFinance() {
 
 /* ==================== SETTINGS TAB ==================== */
 function renderAdminSettings() {
-  $('smsProvider').value = state.smsConfig.provider || 'bulksmsbd';
-  $('smsSenderId').value = state.smsConfig.senderId || '8809617645780';
+  renderMonthlySmsSummary();
   $('adminNoticeEn').value = cleanNotice(state.clinicState.notice_en);
 
   $('adminServicesList').innerHTML = state.services
@@ -1661,8 +1954,27 @@ function bindEvents() {
     $('adminLoginModal').classList.remove('hidden');
     $('adminPassInput').focus();
   };
-  $('openAdminBtn').addEventListener('click', triggerAdmin);
-  $('footerAdminBtn').addEventListener('click', triggerAdmin);
+
+  // Hidden 3-click trigger on the Tooth Icon in navbar (replaces visible "Doctor App" button!)
+  const toothIcon = $('brandToothIcon');
+  if (toothIcon) {
+    let toothClicks = 0;
+    let toothTimer = null;
+    toothIcon.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      toothClicks += 1;
+      clearTimeout(toothTimer);
+      if (toothClicks >= 3) {
+        toothClicks = 0;
+        triggerAdmin();
+      } else {
+        toothTimer = setTimeout(() => {
+          toothClicks = 0;
+        }, 1200);
+      }
+    });
+  }
 
   $('adminLoginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1736,10 +2048,131 @@ function bindEvents() {
     renderZenHome();
   });
 
+  // Chamber Sitting Hours Editor (per-day & default hours)
+  const hourOpts = getHourOptionsList();
+  const populateHourSelects = () => {
+    const html = hourOpts.map((o) => `<option value="${o.value}">${o.label}</option>`).join('');
+    if ($('dayHourStart')) $('dayHourStart').innerHTML = html;
+    if ($('dayHourEnd')) $('dayHourEnd').innerHTML = html;
+  };
+  populateHourSelects();
+
+  const saveScheduleConfig = async (msg) => {
+    localStorage.setItem('dr_rasel_schedule_cfg', JSON.stringify(state.scheduleConfig));
+    await pushClinicState({ ivr_script_bn: SCHEDULE_PREFIX + JSON.stringify(state.scheduleConfig) });
+    $('dayHoursEditor')?.classList.add('hidden');
+    renderZenHome();
+    renderBookingSelectors();
+    showToast(msg);
+  };
+
+  $('toggleHoursEditorBtn')?.addEventListener('click', () => {
+    const ed = $('dayHoursEditor');
+    if (!ed) return;
+    const isHidden = ed.classList.contains('hidden');
+    if (isHidden) {
+      const cur = getHoursForDate(state.focusDate, state.scheduleConfig);
+      $('dayHourStart').value = cur.start;
+      $('dayHourEnd').value = cur.end;
+    }
+    ed.classList.toggle('hidden');
+  });
+
+  $('saveDayHoursBtn')?.addEventListener('click', async () => {
+    const start = $('dayHourStart').value;
+    const end = $('dayHourEnd').value;
+    if (start >= end) return showToast('End time must be after start time!');
+    state.scheduleConfig.dates[state.focusDate] = { start, end };
+    await saveScheduleConfig(`Hours saved for ${state.focusDate}: ${formatHoursRange(start, end)}`);
+  });
+
+  $('saveDefaultHoursBtn')?.addEventListener('click', async () => {
+    const start = $('dayHourStart').value;
+    const end = $('dayHourEnd').value;
+    if (start >= end) return showToast('End time must be after start time!');
+    state.scheduleConfig.default = { start, end };
+    await saveScheduleConfig(`Default chamber hours set: ${formatHoursRange(start, end)}`);
+  });
+
+  $('resetDayHoursBtn')?.addEventListener('click', async () => {
+    delete state.scheduleConfig.dates[state.focusDate];
+    await saveScheduleConfig(`Reset ${state.focusDate} to default hours`);
+  });
+
+  // Daily In-App Reminder Notification Events
+  $('openReminderBtn')?.addEventListener('click', openDailyReminderModal);
+  $('rabOpenBtn')?.addEventListener('click', openDailyReminderModal);
+  $('rabDismissBtn')?.addEventListener('click', () => {
+    localStorage.setItem(`dr_rasel_reminder_dismissed_${todayIso()}`, '1');
+    $('dailyReminderBanner')?.classList.add('hidden');
+  });
+  $('reminderLaterBtn')?.addEventListener('click', () => {
+    $('dailyReminderModal')?.classList.add('hidden');
+  });
+  $('reminderSelectAll')?.addEventListener('change', (e) => {
+    document.querySelectorAll('#reminderPatientList .rem-patient-chk').forEach((chk) => {
+      chk.checked = e.target.checked;
+    });
+    syncReminderSelectedCount();
+  });
+
+  $('sendDailyRemindersBtn')?.addEventListener('click', async () => {
+    const checkedIds = Array.from(document.querySelectorAll('#reminderPatientList .rem-patient-chk:checked')).map(
+      (c) => c.dataset.remId
+    );
+    if (!checkedIds.length) return showToast('Select at least one patient.');
+    const template =
+      $('reminderSmsTemplate')?.value.trim() ||
+      'Dear {name}, reminder: you have an appointment today at Islam Dental Point (Dr. Rasel) at {time}, Serial #{serial}. Call: 01784676307';
+
+    const btn = $('sendDailyRemindersBtn');
+    btn.disabled = true;
+    btn.textContent = `Sending 0/${checkedIds.length}...`;
+
+    let sent = 0;
+    for (let i = 0; i < checkedIds.length; i++) {
+      const p = state.appointments.find((a) => a.id === checkedIds[i]);
+      if (!p || !p.patient_phone) continue;
+      const msg = template
+        .replace(/\{name\}/gi, p.patient_name || 'Patient')
+        .replace(/\{time\}/gi, formatTimeSlot(p.appointment_time))
+        .replace(/\{serial\}/gi, String(p.serial_no || 1));
+
+      const res = await sendBookingSms({
+        phone: p.patient_phone,
+        patientName: p.patient_name,
+        date: p.appointment_date,
+        time: p.appointment_time,
+        serialNo: p.serial_no,
+        customMessage: msg,
+        smsType: 'reminder'
+      });
+      if (res?.ok) sent++;
+      btn.textContent = `Sending ${i + 1}/${checkedIds.length}...`;
+    }
+
+    localStorage.setItem(`dr_rasel_reminder_sent_${todayIso()}`, '1');
+    $('dailyReminderModal')?.classList.add('hidden');
+    $('dailyReminderBanner')?.classList.add('hidden');
+    btn.disabled = false;
+    showToast(`📩 Reminder SMS sent to ${sent}/${checkedIds.length} patients!`);
+    renderMonthlySmsSummary();
+    fetchSmsBalance();
+  });
+
+  $('saveReminderTimeBtn')?.addEventListener('click', async () => {
+    const val = $('reminderTimeInput')?.value || '10:00';
+    state.reminderTime = val;
+    localStorage.setItem('dr_rasel_reminder_time', val);
+    await persistNotesAndSmsToCloud();
+    updateReminderBellAndBanner();
+    showToast(`🔔 Daily reminder set for ${formatTimeSlot(val)}`);
+  });
+
   // Tuesday Peak Rush Quick Actions
   $('tueQuickWalkinBtn').addEventListener('click', () => {
     const focus = state.focusDate;
-    const slots = getSlotsForDate(focus);
+    const slots = getSlotsForDate(focus, state.scheduleConfig);
     const taken = new Set(
       state.appointments
         .filter((a) => a.appointment_date === focus && a.status !== 'cancelled')
@@ -1807,12 +2240,16 @@ function bindEvents() {
 
   $('newApptModalBtn').addEventListener('click', () => openApptEditModal(null));
   $('edDate').addEventListener('change', refreshModalBookedSlots);
+  $('edNextDate').addEventListener('change', () => {
+    populateNextVisitTimeSlots($('edNextDate').value);
+  });
   $('edTotalFee').addEventListener('input', syncDueCalc);
   $('edPaidAmount').addEventListener('input', syncDueCalc);
 
   $('adminApptForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const shouldSms = $('edSendSmsCheck').checked;
+    const nextVisitTime = $('edNextTime')?.value || '17:00';
     const payload = {
       id: $('edApptId').value || null,
       patient_name: $('edName').value.trim(),
@@ -1840,6 +2277,42 @@ function bindEvents() {
       return;
     }
 
+    // Automatically create or update appointment on Next Visit Date + Time!
+    let nextBookedMsg = '';
+    if (payload.next_visit_date && payload.next_visit_date !== payload.appointment_date) {
+      const existingNext = state.appointments.find(
+        (x) =>
+          x.id !== (data?.id || payload.id) &&
+          x.appointment_date === payload.next_visit_date &&
+          x.patient_phone === payload.patient_phone &&
+          x.status !== 'cancelled'
+      );
+      const nextPayload = {
+        id: existingNext ? existingNext.id : null,
+        patient_name: payload.patient_name,
+        patient_phone: payload.patient_phone,
+        patient_age: payload.patient_age,
+        chamber_id: PRIMARY_CHAMBER_ID,
+        appointment_date: payload.next_visit_date,
+        appointment_time: nextVisitTime,
+        service_name: payload.next_visit_note || payload.service_name || 'Follow-up Visit',
+        status: 'confirmed',
+        total_fee: existingNext ? existingNext.total_fee : 0,
+        paid_amount: existingNext ? existingNext.paid_amount : 0,
+        skip_auto_tx: true,
+        notes: `Follow-up from ${payload.appointment_date}${payload.next_visit_note ? ' • ' + payload.next_visit_note : ''}`
+      };
+      const { error: nextErr } = await sb.rpc('admin_upsert_appointment', {
+        p_pass: state.adminPass,
+        p_data: nextPayload
+      });
+      if (!nextErr) {
+        nextBookedMsg = ` • Next visit booked (${payload.next_visit_date} ${formatTimeSlot(nextVisitTime)})`;
+      } else {
+        nextBookedMsg = ' • Next visit slot was busy (pick another time)';
+      }
+    }
+
     $('apptEditModal').classList.add('hidden');
     state.focusDate = payload.appointment_date;
 
@@ -1851,10 +2324,10 @@ function bindEvents() {
         time: payload.appointment_time,
         serialNo: data?.serial_no || 1
       });
-      showToast(smsRes?.ok ? '✓ Saved & Confirmation SMS sent!' : '✓ Saved!');
+      showToast((smsRes?.ok ? '✓ Saved & Confirmation SMS sent!' : '✓ Saved!') + nextBookedMsg);
       fetchSmsBalance();
     } else {
-      showToast('✓ Saved!');
+      showToast('✓ Saved!' + nextBookedMsg);
     }
 
     await loadAdminDashboard(true);
@@ -1903,27 +2376,17 @@ function bindEvents() {
     showToast('Entry saved!');
   });
 
-  $('smsConfigForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    state.smsConfig.provider = $('smsProvider').value;
-    state.smsConfig.senderId = $('smsSenderId').value.trim();
-    if ($('smsApiKey').value.trim()) {
-      state.smsConfig.apiKey = $('smsApiKey').value.trim();
-      $('smsApiKey').value = '';
-    }
-    await persistNotesAndSmsToCloud();
-    showToast('📩 SMS settings saved!');
-  });
-
-  $('testSmsBtn').addEventListener('click', async () => {
+  $('testSmsBtn')?.addEventListener('click', async () => {
     const res = await sendBookingSms({
       phone: DOCTOR.phoneRaw,
       patientName: 'Test Patient',
       date: todayIso(),
       time: '17:30',
-      serialNo: 1
+      serialNo: 1,
+      smsType: 'test'
     });
     showToast(res?.ok ? '📩 Test SMS sent successfully!' : `SMS Status: ${res?.statusText || res?.error}`);
+    renderMonthlySmsSummary();
     fetchSmsBalance();
   });
 
@@ -1997,26 +2460,41 @@ async function init() {
   const bootAdmin = params.get('mode') === 'admin' || isStandaloneApp();
 
   const pre = $('d1Preloader');
-  if (pre) setTimeout(() => pre.classList.add('is-done'), bootAdmin ? 0 : 650);
+  if (pre) {
+    if (bootAdmin) pre.classList.add('is-done');
+    else setTimeout(() => pre.classList.add('is-done'), 650);
+  }
+
+  bindEvents();
+
+  // Installed Doctor App / ?mode=admin boots DIRECTLY into Admin Panel (never flashes public page!)
+  if (bootAdmin) {
+    let loggedIn = false;
+    if (state.adminPass) {
+      loggedIn = await attemptAdminLogin(state.adminPass, true);
+    }
+    if (!loggedIn) {
+      $('adminLoginModal').classList.remove('hidden');
+      $('adminPassInput')?.focus();
+    }
+    // Prepare public view & realtime in background in case doctor taps 🌐 Public Site later
+    renderHeroWordStagger();
+    renderBeforeAfter();
+    setupReviewCarousel();
+    setupParallaxAndTilt();
+    setupScrollAnimations();
+    loadPublicData().catch(() => {});
+    setupRealtime();
+    return;
+  }
 
   renderHeroWordStagger();
   renderBeforeAfter();
   setupReviewCarousel();
   setupParallaxAndTilt();
-  bindEvents();
   setupScrollAnimations();
   await loadPublicData();
   setupRealtime();
-
-  // Installed Doctor App ALWAYS boots directly into Admin Panel!
-  if (bootAdmin) {
-    if (state.adminPass) {
-      const ok = await attemptAdminLogin(state.adminPass, true);
-      if (!ok) $('adminLoginModal').classList.remove('hidden');
-    } else {
-      $('adminLoginModal').classList.remove('hidden');
-    }
-  }
 }
 
 init();
