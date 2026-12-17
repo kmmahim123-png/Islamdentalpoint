@@ -325,8 +325,8 @@ function renderHeroWordStagger() {
   const bioEl = $('heroBio');
   if (titleEl) {
     titleEl.classList.remove('words-ready');
-    const w1 = ['Gorgeous', 'Smile', 'for'];
-    const w2 = ['a', 'Brighter', 'Life'];
+    const w1 = ['Trust', 'Your', 'Smile', 'to', 'a'];
+    const w2 = ['Real', 'BDS', 'Doctor'];
     let idx = 0;
     const p1 = w1.map((w) => `<span class="w-blur" style="--wd:${idx++ * 52}ms">${w}</span>`).join(' ');
     const p2 = w2.map((w) => `<span class="w-blur w-blur-accent" style="--wd:${idx++ * 52}ms">${w}</span>`).join(' ');

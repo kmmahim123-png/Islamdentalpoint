@@ -23,7 +23,7 @@ export const DOCTOR = {
     'MS Resident, Prosthodontics (On Course)',
     'BSMMU (Ex-PG Hospital), Dhaka'
   ],
-  bio: 'Modern dental care, personalized prosthodontic treatment, painless rotary root canals, and natural Zirconia crowns—all designed around your smile.'
+  bio: "Don't risk your oral health with unqualified technicians or short-course quacks. Receive safe, sterile treatment from a Govt. BCS (Health) Dental Surgeon—BDS (Dhaka Dental College) & BSMMU Prosthodontics specialist."
 };
 
 // Standard 30-min evening slots (10 slots)
