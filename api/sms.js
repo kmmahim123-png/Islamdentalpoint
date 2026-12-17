@@ -1,5 +1,5 @@
 // ============================================================================
-// 📩 SMS GATEWAY CONFIGURATION (BulkSMSBD)
+// SMS GATEWAY CONFIGURATION (BulkSMSBD)
 // ============================================================================
 const SMS_CONFIG = {
   API_KEY: process.env.SMS_API_KEY || 'BUZgI9LVgvpZzXjujlBz',
@@ -34,9 +34,9 @@ function normalizeBdSmsNumber(phone = '') {
 
 function buildBookingSmsText({ patientName, chamberName, date, timeLabel, serialNo, customMessage }) {
   if (customMessage && String(customMessage).trim()) return String(customMessage).trim();
-  const cleanName = (patientName || 'রোগী').trim();
-  const cleanChamber = (chamberName || 'ইসলাম ডেন্টাল পয়েন্ট').trim();
-  return `প্রিয় ${cleanName}, ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)-এর চেম্বারে (${cleanChamber}) আপনার অ্যাপয়েন্টমেন্ট নিশ্চিত হয়েছে। তারিখ: ${date}, সময়: ${timeLabel}, সিরিয়াল: #${serialNo}। যোগাযোগ: 01784676307`;
+  const cleanName = (patientName || 'Patient').trim();
+  const cleanChamber = (chamberName || 'Islam Dental Point').trim();
+  return `Dear ${cleanName}, your appointment at ${cleanChamber} (Dr. Md. Mofizul Islam Rasel) is confirmed. Date: ${date}, Time: ${timeLabel}, Serial: #${serialNo}. Hotline: 01784676307`;
 }
 
 async function dispatchSms({ phone, message, overrideKey, overrideSender, overrideUrl, overrideProvider }) {
@@ -47,7 +47,7 @@ async function dispatchSms({ phone, message, overrideKey, overrideSender, overri
   const to = normalizeBdSmsNumber(phone);
 
   if (!to || to.length < 11) {
-    return { ok: false, error: 'সঠিক মোবাইল নম্বর পাওয়া যায়নি।' };
+    return { ok: false, error: 'Invalid mobile number.' };
   }
 
   if (!apiKey) {
@@ -57,7 +57,7 @@ async function dispatchSms({ phone, message, overrideKey, overrideSender, overri
       mode: 'ready_awaiting_credentials',
       to,
       message,
-      note: 'SMS সিস্টেম প্রস্তুত আছে — API Key ও Sender ID বসালেই সরাসরি রোগীর সিমে SMS যাবে।'
+      note: 'SMS system ready — add API Key & Sender ID.'
     };
   }
 
@@ -78,7 +78,6 @@ async function dispatchSms({ phone, message, overrideKey, overrideSender, overri
       body: body.toString()
     });
   } else {
-    // BulkSMSBD official POST/GET format
     const body = new URLSearchParams({
       api_key: apiKey,
       type: 'text',
@@ -126,7 +125,6 @@ async function getSmsBalance(overrideKey) {
   }
 }
 
-// Vercel Serverless Function Handler (POST /api/sms & GET /api/sms?action=balance)
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');

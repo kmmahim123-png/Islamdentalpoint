@@ -1,7 +1,7 @@
 {
-  "name": "ডাঃ রাসেল — ইসলাম ডেন্টাল পয়েন্ট",
+  "name": "Islam Dental Point — Doctor Admin",
   "short_name": "Islam Dental",
-  "description": "ইসলাম ডেন্টাল পয়েন্ট — ডাঃ মোঃ মফিজুল ইসলাম (রাসেল)-এর মিনিমালিস্ট ডক্টর অ্যাপ",
+  "description": "Doctor Admin App for Dr. Md. Mofizul Islam (Rasel) — Islam Dental Point",
   "start_url": "/?mode=admin",
   "scope": "/",
   "display": "standalone",

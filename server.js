@@ -2,7 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { buildBookingSmsText, dispatchSms } = require('./api/sms');
+const { buildBookingSmsText, dispatchSms, getSmsBalance } = require('./api/sms');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -123,7 +123,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, status: 'healthy' });
     }
 
-    // 0. Automatic Booking Confirmation SMS Endpoint (/api/sms)
+    // 0. Automatic Booking Confirmation SMS & Balance Endpoint (/api/sms)
+    if (url.pathname === '/api/sms' && req.method === 'GET' && url.searchParams.get('action') === 'balance') {
+      const bal = await getSmsBalance();
+      return sendJson(res, 200, bal);
+    }
     if (url.pathname === '/api/sms' && req.method === 'POST') {
       const payload = JSON.parse((await readBody(req)) || '{}');
       const message = buildBookingSmsText(payload);
