@@ -1416,12 +1416,11 @@ button, input, select, textarea {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  min-height: 380px;
 }
 .map-frame-wrap iframe {
   width: 100%;
-  flex: 1;
-  min-height: 310px;
+  height: 320px;
+  display: block;
   border: 0;
 }
 .map-footer-bar {
