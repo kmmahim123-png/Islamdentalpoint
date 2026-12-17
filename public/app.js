@@ -1059,6 +1059,7 @@ function renderZenPatientList() {
                 <span style="color:${due > 0 ? '#D97706' : '#059669'};font-weight:700;">
                   ${formatBdt(a.paid_amount)}/${formatBdt(a.total_fee)}
                 </span>
+                ${a.prescription?.alt_phone ? `<a href="tel:${escapeHtml(a.prescription.alt_phone)}" style="color:#047857;font-weight:600;text-decoration:none;">📱 Alt: ${escapeHtml(a.prescription.alt_phone)}</a>` : ''}
                 ${a.next_visit_date ? `<span style="color:#0055CC;font-weight:600;">🔁 ${escapeHtml(a.next_visit_date)}</span>` : ''}
               </div>
             </div>
@@ -1066,6 +1067,7 @@ function renderZenPatientList() {
 
           <div class="zen-p-actions">
             <button type="button" class="z-act z-act-call" data-sms-id="${a.id}" title="Send Confirmation SMS">📩</button>
+            <a href="tel:${escapeHtml(a.patient_phone)}" class="z-act z-act-phone" title="Call ${escapeHtml(a.patient_phone)}">📞</a>
             <button type="button" class="z-act" data-clin-id="${a.id}" title="Dental Chart & Rx">🦷</button>
             <button type="button" class="z-act" data-edit-id="${a.id}" title="Edit & Payment">✎</button>
           </div>
@@ -1242,6 +1244,9 @@ async function openApptEditModal(appt = null, preset = {}) {
     $('edApptId').value = appt.id;
     $('edName').value = appt.patient_name || '';
     $('edPhone').value = appt.patient_phone || '';
+    const altPhone = appt.prescription?.alt_phone || '';
+    if ($('edAltPhone')) $('edAltPhone').value = altPhone;
+    $('edAltPhoneWrap')?.classList.toggle('hidden', !altPhone);
     $('edAge').value = appt.patient_age || '';
     $('edDate').value = appt.appointment_date || todayIso();
     $('edTime').value = appt.appointment_time || '17:00';
@@ -1270,6 +1275,8 @@ async function openApptEditModal(appt = null, preset = {}) {
     $('apptModalTitle').textContent = preset.walkin ? '🔥 Tuesday Express Walk-in' : '+ New Appointment';
     $('adminApptForm').reset();
     $('edApptId').value = '';
+    if ($('edAltPhone')) $('edAltPhone').value = '';
+    $('edAltPhoneWrap')?.classList.add('hidden');
     $('edDate').value = preset.date || state.focusDate || todayIso();
     $('edTime').value = preset.time || '17:00';
     state.editingOriginalSlot = '';
@@ -2066,7 +2073,7 @@ function bindEvents() {
     if (!checkedIds.length) return showToast('Select at least one patient.');
     const template =
       $('reminderSmsTemplate')?.value.trim() ||
-      'Dear {name}, reminder: you have an appointment today at Islam Dental Point (Dr. Rasel) at {time}, Serial #{serial}. Call: 01784676307';
+      'Dear {name}, reminder: you have a dental appointment at Islam Dental Point (Dr. Rasel) on {date} at {time}, Serial #{serial}. Call: 01784676307';
 
     const btn = $('sendDailyRemindersBtn');
     btn.disabled = true;
@@ -2078,6 +2085,7 @@ function bindEvents() {
       if (!p || !p.patient_phone) continue;
       const msg = template
         .replace(/\{name\}/gi, p.patient_name || 'Patient')
+        .replace(/\{date\}/gi, p.appointment_date || todayIso())
         .replace(/\{time\}/gi, formatTimeSlot(p.appointment_time))
         .replace(/\{serial\}/gi, String(p.serial_no || 1));
 
@@ -2140,7 +2148,7 @@ function bindEvents() {
         date: p.appointment_date,
         time: p.appointment_time,
         serialNo: p.serial_no,
-        customMessage: `Reminder: Dear ${p.patient_name}, today is a busy Tuesday at Islam Dental Point. Please arrive on time for Serial #${p.serial_no} at ${formatTimeSlot(p.appointment_time)}. Call: 01784676307`
+        customMessage: `Reminder: Dear ${p.patient_name}, you have a Tuesday appointment at Islam Dental Point on ${p.appointment_date} at ${formatTimeSlot(p.appointment_time)}, Serial #${p.serial_no}. Please arrive on time. Call: 01784676307`
       });
       if (res?.ok) sent++;
     }
@@ -2182,6 +2190,12 @@ function bindEvents() {
   });
 
   $('newApptModalBtn').addEventListener('click', () => openApptEditModal(null));
+  $('edAddAltPhoneBtn')?.addEventListener('click', () => {
+    const wrap = $('edAltPhoneWrap');
+    if (!wrap) return;
+    wrap.classList.toggle('hidden');
+    if (!wrap.classList.contains('hidden')) $('edAltPhone')?.focus();
+  });
   $('edDate').addEventListener('change', refreshModalBookedSlots);
   $('edNextDate').addEventListener('change', () => {
     populateNextVisitTimeSlots($('edNextDate').value);
@@ -2193,6 +2207,14 @@ function bindEvents() {
     e.preventDefault();
     const shouldSms = $('edSendSmsCheck').checked;
     const nextVisitTime = $('edNextTime')?.value || '17:00';
+    const existingAppt = $('edApptId').value
+      ? state.appointments.find((x) => x.id === $('edApptId').value)
+      : null;
+    const altPhoneVal = ($('edAltPhone')?.value || '').trim();
+    const mergedPrescription = { ...(existingAppt?.prescription || {}) };
+    if (altPhoneVal) mergedPrescription.alt_phone = altPhoneVal;
+    else delete mergedPrescription.alt_phone;
+
     const payload = {
       id: $('edApptId').value || null,
       patient_name: $('edName').value.trim(),
@@ -2207,7 +2229,8 @@ function bindEvents() {
       paid_amount: $('edPaidAmount').value || 0,
       next_visit_date: $('edNextDate').value || null,
       next_visit_note: $('edNextNote').value.trim(),
-      notes: $('edNotes').value.trim()
+      notes: $('edNotes').value.trim(),
+      prescription: mergedPrescription
     };
 
     const { data, error } = await sb.rpc('admin_upsert_appointment', {

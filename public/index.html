@@ -891,12 +891,20 @@
           </div>
           <div class="field">
             <label>Mobile Number *</label>
-            <input type="tel" id="edPhone" required placeholder="017XXXXXXXX" />
+            <div class="phone-plus-row">
+              <input type="tel" id="edPhone" required placeholder="017XXXXXXXX" />
+              <button type="button" class="btn-alt-plus" id="edAddAltPhoneBtn" title="Add Alternative Number">+</button>
+            </div>
           </div>
           <div class="field">
             <label>Age</label>
             <input type="number" id="edAge" placeholder="Age" />
           </div>
+        </div>
+
+        <div class="field hidden" id="edAltPhoneWrap">
+          <label>Alternative Mobile Number</label>
+          <input type="tel" id="edAltPhone" placeholder="Alternative 01XXXXXXXXX" />
         </div>
 
         <div class="form-row-3">
@@ -1046,8 +1054,8 @@
         </div>
         <div id="reminderPatientList" class="reminder-patient-list"></div>
         <div class="field" style="margin-top:0.75rem;margin-bottom:0.4rem;">
-          <label for="reminderSmsTemplate">Reminder SMS Message ({name}, {time}, {serial})</label>
-          <textarea id="reminderSmsTemplate" rows="2">Dear {name}, reminder: you have a dental appointment today at Islam Dental Point (Dr. Rasel) at {time}, Serial #{serial}. Call: 01784676307</textarea>
+          <label for="reminderSmsTemplate">Reminder SMS Message ({name}, {date}, {time}, {serial})</label>
+          <textarea id="reminderSmsTemplate" rows="2">Dear {name}, reminder: you have a dental appointment at Islam Dental Point (Dr. Rasel) on {date} at {time}, Serial #{serial}. Call: 01784676307</textarea>
         </div>
         <div class="modal-foot">
           <button type="button" class="btn-ice-pill" id="reminderLaterBtn">Later</button>

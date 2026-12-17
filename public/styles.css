@@ -2454,6 +2454,42 @@ input:focus, select:focus, textarea:focus {
   background: var(--blue-deep);
   color: #fff;
 }
+.z-act-phone {
+  background: #ECFDF5;
+  color: #047857;
+  border-color: #A7F3D0;
+  text-decoration: none;
+}
+.z-act-phone:hover {
+  background: #10B981;
+  color: #fff;
+  border-color: #10B981;
+}
+.phone-plus-row {
+  display: flex;
+  gap: 0.35rem;
+  align-items: center;
+}
+.btn-alt-plus {
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--ice);
+  color: var(--blue-deep);
+  font-size: 1.2rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: all 0.2s var(--spring);
+}
+.btn-alt-plus:hover {
+  background: var(--blue);
+  color: #fff;
+  border-color: var(--blue);
+}
 
 /* Quick Notes Widget */
 .zen-note-search {
