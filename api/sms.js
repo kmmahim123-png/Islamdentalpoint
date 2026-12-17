@@ -25,7 +25,8 @@ const BULKSMSBD_CODES = {
 };
 
 function normalizeBdSmsNumber(phone = '') {
-  const digits = String(phone).replace(/\D/g, '');
+  const bnToEn = String(phone).replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)));
+  const digits = bnToEn.replace(/\D/g, '');
   if (digits.startsWith('8801') && digits.length === 13) return digits;
   if (digits.startsWith('01') && digits.length === 11) return `88${digits}`;
   if (digits.startsWith('1') && digits.length === 10) return `880${digits}`;
@@ -113,6 +114,101 @@ async function dispatchSms({ phone, message, overrideKey, overrideSender, overri
   };
 }
 
+async function dispatchBulkSms({ items = [], overrideKey, overrideSender, overrideUrl, overrideProvider }) {
+  const apiKey = (overrideKey || SMS_CONFIG.API_KEY || '').trim();
+  const senderId = (overrideSender || SMS_CONFIG.SENDER_ID || '').trim();
+  const provider = (overrideProvider || SMS_CONFIG.PROVIDER || 'bulksmsbd').toLowerCase();
+
+  const prepared = items
+    .map((item) => ({
+      rawPhone: item.phone,
+      to: normalizeBdSmsNumber(item.phone),
+      message: buildBookingSmsText(item)
+    }))
+    .filter((x) => x.to && x.to.length >= 11 && x.message);
+
+  if (!prepared.length) {
+    return { ok: false, sent: 0, total: items.length, error: 'No valid mobile numbers found.' };
+  }
+
+  if (!apiKey) {
+    return {
+      ok: true,
+      configured: false,
+      mode: 'ready_awaiting_credentials',
+      sent: prepared.length,
+      total: items.length,
+      results: prepared.map((p) => ({ ok: true, to: p.to, statusText: 'Ready (No API Key)' }))
+    };
+  }
+
+  // Try BulkSMSBD One-to-Many / Many-to-Many batch endpoint first when sending multiple SMS
+  if (provider === 'bulksmsbd' && prepared.length > 1) {
+    try {
+      const manyUrl = 'http://bulksmsbd.net/api/smsapimany';
+      const payload = {
+        api_key: apiKey,
+        senderid: senderId,
+        messages: JSON.stringify(prepared.map((p) => ({ to: p.to, message: p.message })))
+      };
+      const res = await fetch(manyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const raw = await res.text();
+      let parsed = null;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (_) {}
+      const code = parsed && parsed.response_code ? Number(parsed.response_code) : null;
+      if (code === 202) {
+        return {
+          ok: true,
+          configured: true,
+          mode: 'bulksmsbd_many',
+          responseCode: 202,
+          sent: prepared.length,
+          total: items.length,
+          results: prepared.map((p) => ({ ok: true, to: p.to, statusText: 'SMS Submitted Successfully' }))
+        };
+      }
+    } catch (_) {
+      // Fall back to parallel-chunked individual dispatch below
+    }
+  }
+
+  // Parallel-chunked fallback (5 at a time) for reliability across all gateways
+  const results = [];
+  const CHUNK_SIZE = 5;
+  for (let i = 0; i < prepared.length; i += CHUNK_SIZE) {
+    const chunk = prepared.slice(i, i + CHUNK_SIZE);
+    const chunkRes = await Promise.all(
+      chunk.map((item) =>
+        dispatchSms({
+          phone: item.to,
+          message: item.message,
+          overrideKey,
+          overrideSender,
+          overrideUrl,
+          overrideProvider
+        }).catch((err) => ({ ok: false, to: item.to, error: err.message }))
+      )
+    );
+    results.push(...chunkRes);
+  }
+
+  const sent = results.filter((r) => r && r.ok).length;
+  return {
+    ok: sent > 0,
+    configured: true,
+    mode: 'bulk_chunked',
+    sent,
+    total: items.length,
+    results
+  };
+}
+
 async function getSmsBalance(overrideKey) {
   const apiKey = (overrideKey || SMS_CONFIG.API_KEY || '').trim();
   if (!apiKey) return { ok: false, error: 'API Key missing' };
@@ -143,6 +239,16 @@ module.exports = async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    if (Array.isArray(body.batch)) {
+      const bulkResult = await dispatchBulkSms({
+        items: body.batch,
+        overrideKey: body.apiKey,
+        overrideSender: body.senderId,
+        overrideUrl: body.apiUrl,
+        overrideProvider: body.provider
+      });
+      return res.status(bulkResult.ok ? 200 : 400).json(bulkResult);
+    }
     const message = buildBookingSmsText(body);
     const result = await dispatchSms({
       phone: body.phone,
@@ -161,4 +267,5 @@ module.exports = async function handler(req, res) {
 module.exports.SMS_CONFIG = SMS_CONFIG;
 module.exports.buildBookingSmsText = buildBookingSmsText;
 module.exports.dispatchSms = dispatchSms;
+module.exports.dispatchBulkSms = dispatchBulkSms;
 module.exports.getSmsBalance = getSmsBalance;

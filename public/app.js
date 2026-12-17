@@ -221,6 +221,39 @@ async function sendBookingSms({ phone, patientName, date, time, serialNo, custom
   }
 }
 
+async function sendBulkSms(items = [], smsType = 'reminder') {
+  try {
+    const batch = items.map((item) => ({
+      phone: item.phone,
+      patientName: item.patientName,
+      chamberName: DOCTOR.clinicName,
+      date: item.date,
+      timeLabel: formatTimeSlot(item.time),
+      serialNo: item.serialNo,
+      customMessage: item.customMessage
+    }));
+    const res = await fetch('/api/sms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        batch,
+        apiKey: state.smsConfig.apiKey || '',
+        senderId: state.smsConfig.senderId || '',
+        provider: state.smsConfig.provider || 'bulksmsbd'
+      })
+    });
+    const json = await res.json();
+    if (json?.ok && Array.isArray(json.results)) {
+      json.results.forEach((r) => {
+        if (r?.ok) recordSmsSent({ to: r.to, type: smsType });
+      });
+    }
+    return json;
+  } catch (err) {
+    return { ok: false, sent: 0, total: items.length, error: err.message };
+  }
+}
+
 async function fetchSmsBalance() {
   const pill = $('smsBalanceBadge');
   if (!pill) return;
@@ -2069,45 +2102,52 @@ function bindEvents() {
 
   $('sendDailyRemindersBtn')?.addEventListener('click', async () => {
     const checkedIds = Array.from(document.querySelectorAll('#reminderPatientList .rem-patient-chk:checked')).map(
-      (c) => c.dataset.remId
+      (c) => String(c.dataset.remId)
     );
     if (!checkedIds.length) return showToast('Select at least one patient.');
     const template =
       $('reminderSmsTemplate')?.value.trim() ||
       'Dear {name}, reminder: you have a dental appointment at Islam Dental Point (Dr. Rasel) on {date} at {time}, Serial #{serial}. Call: 01784676307';
 
-    const btn = $('sendDailyRemindersBtn');
-    btn.disabled = true;
-    btn.textContent = `Sending 0/${checkedIds.length}...`;
-
-    let sent = 0;
-    for (let i = 0; i < checkedIds.length; i++) {
-      const p = state.appointments.find((a) => a.id === checkedIds[i]);
+    const items = [];
+    for (const id of checkedIds) {
+      const p = state.appointments.find((a) => String(a.id) === id);
       if (!p || !p.patient_phone) continue;
       const msg = template
         .replace(/\{name\}/gi, p.patient_name || 'Patient')
         .replace(/\{date\}/gi, p.appointment_date || todayIso())
         .replace(/\{time\}/gi, formatTimeSlot(p.appointment_time))
         .replace(/\{serial\}/gi, String(p.serial_no || 1));
-
-      const res = await sendBookingSms({
+      items.push({
         phone: p.patient_phone,
         patientName: p.patient_name,
         date: p.appointment_date,
         time: p.appointment_time,
         serialNo: p.serial_no,
-        customMessage: msg,
-        smsType: 'reminder'
+        customMessage: msg
       });
-      if (res?.ok) sent++;
-      btn.textContent = `Sending ${i + 1}/${checkedIds.length}...`;
     }
 
-    localStorage.setItem(`dr_rasel_reminder_sent_${todayIso()}`, '1');
-    $('dailyReminderModal')?.classList.add('hidden');
-    $('dailyReminderBanner')?.classList.add('hidden');
+    if (!items.length) return showToast('No valid mobile numbers selected.');
+
+    const btn = $('sendDailyRemindersBtn');
+    btn.disabled = true;
+    btn.textContent = `Sending to ${items.length} patients...`;
+
+    const res = await sendBulkSms(items, 'reminder');
+    const sent = Number(res?.sent || 0);
+
+    if (sent > 0) {
+      localStorage.setItem(`dr_rasel_reminder_sent_${todayIso()}`, '1');
+      $('dailyReminderModal')?.classList.add('hidden');
+      $('dailyReminderBanner')?.classList.add('hidden');
+      showToast(`📩 Reminder SMS sent to ${sent}/${items.length} patients!`);
+    } else {
+      showToast(`⚠️ SMS failed: ${res?.error || res?.statusText || 'Check SMS gateway / balance'}`, true);
+    }
+
     btn.disabled = false;
-    showToast(`📩 Reminder SMS sent to ${sent}/${checkedIds.length} patients!`);
+    syncReminderSelectedCount();
     renderMonthlySmsSummary();
     fetchSmsBalance();
   });
@@ -2141,19 +2181,18 @@ function bindEvents() {
     );
     if (!tuePatients.length) return showToast('No Tuesday patients to notify.');
     showToast(`Sending reminder SMS to ${tuePatients.length} Tuesday patients...`);
-    let sent = 0;
-    for (const p of tuePatients) {
-      const res = await sendBookingSms({
-        phone: p.patient_phone,
-        patientName: p.patient_name,
-        date: p.appointment_date,
-        time: p.appointment_time,
-        serialNo: p.serial_no,
-        customMessage: `Reminder: Dear ${p.patient_name}, you have a Tuesday appointment at Islam Dental Point on ${p.appointment_date} at ${formatTimeSlot(p.appointment_time)}, Serial #${p.serial_no}. Please arrive on time. Call: 01784676307`
-      });
-      if (res?.ok) sent++;
-    }
+    const items = tuePatients.map((p) => ({
+      phone: p.patient_phone,
+      patientName: p.patient_name,
+      date: p.appointment_date,
+      time: p.appointment_time,
+      serialNo: p.serial_no,
+      customMessage: `Reminder: Dear ${p.patient_name}, you have a Tuesday appointment at Islam Dental Point on ${p.appointment_date} at ${formatTimeSlot(p.appointment_time)}, Serial #${p.serial_no}. Please arrive on time. Call: 01784676307`
+    }));
+    const res = await sendBulkSms(items, 'reminder');
+    const sent = Number(res?.sent || 0);
     showToast(`📩 Reminder SMS sent to ${sent}/${tuePatients.length} Tuesday patients!`);
+    renderMonthlySmsSummary();
     fetchSmsBalance();
   });
 

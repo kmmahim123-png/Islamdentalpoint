@@ -2,7 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { buildBookingSmsText, dispatchSms, getSmsBalance } = require('./api/sms');
+const { buildBookingSmsText, dispatchSms, dispatchBulkSms, getSmsBalance } = require('./api/sms');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -130,6 +130,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/api/sms' && req.method === 'POST') {
       const payload = JSON.parse((await readBody(req)) || '{}');
+      if (Array.isArray(payload.batch)) {
+        const bulkResult = await dispatchBulkSms({
+          items: payload.batch,
+          overrideKey: payload.apiKey,
+          overrideSender: payload.senderId,
+          overrideUrl: payload.apiUrl,
+          overrideProvider: payload.provider
+        });
+        return sendJson(res, bulkResult.ok ? 200 : 400, bulkResult);
+      }
       const message = buildBookingSmsText(payload);
       const result = await dispatchSms({
         phone: payload.phone,
