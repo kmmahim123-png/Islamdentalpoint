@@ -1,9 +1,9 @@
-const CACHE_NAME = 'dr-rasel-admin-v7';
+const CACHE_NAME = 'dr-rasel-admin-v8';
 const SHELL_ASSETS = [
   '/?mode=admin',
-  '/styles.css?v=7',
-  '/data.js?v=7',
-  '/app.js?v=7',
+  '/styles.css?v=8',
+  '/data.js?v=8',
+  '/app.js?v=8',
   '/icon-192.png',
   '/icon-512.png',
   '/doctor-rasel.jpg'

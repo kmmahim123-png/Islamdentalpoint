@@ -35,12 +35,15 @@ html {
   color: var(--ink);
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
   line-height: 1.58;
-  overflow-x: hidden;
+  max-width: 100%;
+  overflow-x: clip;
   position: relative;
 }
 
@@ -838,8 +841,10 @@ button, input, select, textarea {
 .parallax-ribbon {
   overflow: hidden;
   padding: 1.8rem 0 2.6rem;
-  background: linear-gradient(180deg, #FFFFFF 0%, #F2F9FF 50%, #FFFFFF 100%);
+  background: transparent;
   user-select: none;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, #000 8%, #000 92%, transparent 100%);
 }
 .parallax-track {
   display: flex;
@@ -3006,6 +3011,9 @@ input:focus, select:focus, textarea:focus {
   .doctor-portrait { aspect-ratio: 4 / 2.68; object-position: center 16%; }
   .portrait-caption { border-top: 1px dashed var(--border); margin-top: 0.5rem; padding: 0.55rem 0.2rem 0.1rem; }
   .hero-title { font-size: 1.82rem; }
+  .parallax-ribbon { padding: 1.15rem 0 1.55rem; }
+  .px-line { font-size: clamp(0.9rem, 3.7vw, 1.3rem); }
+  .px-center { font-size: clamp(1.35rem, 5.8vw, 1.85rem); }
   .services-grid, .form-row-2, .form-row-3 { grid-template-columns: 1fr; }
   .slot-chips, .zen-slots-grid { grid-template-columns: repeat(2, 1fr); }
 

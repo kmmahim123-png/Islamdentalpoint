@@ -1821,8 +1821,9 @@ function setupParallaxAndTilt() {
       const rect = sec.getBoundingClientRect();
       const vh = window.innerHeight || 800;
       const progress = Math.max(-1, Math.min(1, (vh * 0.55 - (rect.top + rect.height * 0.5)) / (vh * 0.7)));
-      lLeft.style.transform = `translate3d(${Math.round(-progress * 150)}px, 0, 0)`;
-      lRight.style.transform = `translate3d(${Math.round(progress * 150)}px, 0, 0)`;
+      const shiftX = window.innerWidth <= 640 ? 28 : 150;
+      lLeft.style.transform = `translate3d(${Math.round(-progress * shiftX)}px, 0, 0)`;
+      lRight.style.transform = `translate3d(${Math.round(progress * shiftX)}px, 0, 0)`;
       lCenter.style.transform = `translate3d(0, ${Math.round(progress * -16)}px, 0) scale(${(1 + Math.abs(progress) * 0.03).toFixed(3)})`;
     });
   };
