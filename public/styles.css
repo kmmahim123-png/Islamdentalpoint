@@ -2159,13 +2159,36 @@ input:focus, select:focus, textarea:focus {
   gap: 0.35rem;
   margin-bottom: 0.45rem;
 }
-.zen-date-input {
-  width: auto !important;
-  padding: 0.28rem 0.55rem !important;
-  border-radius: 9px !important;
-  font-size: 0.84rem !important;
+.zen-date-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.28rem 0.62rem;
+  border: 1px solid #CFDDF2;
+  border-radius: 9px;
+  background: #fff;
+  cursor: pointer;
+}
+.zen-date-display {
+  font-size: 0.85rem;
   font-weight: 700;
-  background: #fff !important;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.zen-date-cal {
+  font-size: 0.82rem;
+  line-height: 1;
+}
+.zen-date-input-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  opacity: 0;
+  cursor: pointer;
+  padding: 0 !important;
+  border: 0 !important;
 }
 .zen-mini-nav, .zen-today-chip {
   border: 1px solid var(--border);

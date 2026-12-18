@@ -97,6 +97,12 @@ window.addEventListener('beforeinstallprompt', (e) => {
   state.deferredInstallPrompt = e;
 });
 
+function formatDateDMY(iso) {
+  if (!iso) return '';
+  const [y, m, d] = String(iso).split('-');
+  return y && m && d ? `${d}/${m}/${y}` : iso;
+}
+
 function showToast(msg) {
   const box = $('toastBox');
   if (!box) return;
@@ -838,7 +844,7 @@ function openDailyReminderModal() {
   const today = todayIso();
   const patients = getTodayReminderPatients();
   if ($('reminderModalTitle')) {
-    $('reminderModalTitle').textContent = `🔔 Today's Reminders (${today})`;
+    $('reminderModalTitle').textContent = `🔔 Today's Reminders (${formatDateDMY(today)})`;
   }
   if ($('reminderCountSummary')) {
     $('reminderCountSummary').textContent = `${patients.length} appointment${patients.length === 1 ? '' : 's'} today`;
@@ -846,7 +852,7 @@ function openDailyReminderModal() {
 
   const listEl = $('reminderPatientList');
   if (!patients.length) {
-    listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:1rem 0;">No appointments scheduled for today (${today}).</div>`;
+    listEl.innerHTML = `<div class="muted-sm" style="text-align:center;padding:1rem 0;">No appointments scheduled for today (${formatDateDMY(today)}).</div>`;
   } else {
     listEl.innerHTML = patients
       .map(
@@ -891,7 +897,7 @@ function renderWeeklyPatientGraph(focusIso) {
       iso,
       dayName: DAYS_SHORT[dObj.getDay()],
       dateShort: `${dObj.getDate()} ${MONTHS_SHORT[dObj.getMonth()]}`,
-      isToday: i === 0,
+      isToday: iso === todayIso(),
       isTue: dObj.getDay() === 2,
       isFri: dObj.getDay() === 5,
       count
@@ -946,6 +952,8 @@ function renderZenHome() {
   $('adminQueueStatus').value = cs.queue_status || 'open';
   $('adminCurrentSerialVal').textContent = '#' + String(cs.current_serial || 1).padStart(2, '0');
   $('zenFocusDate').value = focus;
+  if ($('zenFocusDateDisplay')) $('zenFocusDateDisplay').textContent = formatDateDMY(focus);
+  if ($('zenResetTodayBtn')) $('zenResetTodayBtn').classList.toggle('hidden', focus === todayIso());
   $('zenHeroCard').classList.toggle('is-tuesday', isTue);
 
   const focusAppts = state.appointments.filter(
@@ -987,8 +995,8 @@ function renderZenHome() {
 
   const isToday = focus === todayIso();
   $('zenSlotsTitle').textContent = isTue
-    ? `Tuesday Express Slots (${focus})`
-    : `${isToday ? "Today's Slots" : focus}`;
+    ? `Tuesday Express Slots (${formatDateDMY(focus)})`
+    : `${isToday ? `Today's Slots (${formatDateDMY(focus)})` : formatDateDMY(focus)}`;
   $('zenSlotDot').style.background = isTue ? '#EA580C' : '#0091F2';
 
   let freeCount = 0;

@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=11" />
+  <link rel="stylesheet" href="/styles.css?v=12" />
   <script>
     (function () {
       var p = new URLSearchParams(window.location.search);
@@ -561,9 +561,13 @@
               <div class="zen-count-meta">
                 <div class="zen-date-switcher">
                   <button type="button" class="zen-mini-nav" id="zenPrevDayBtn" aria-label="Previous day">‹</button>
-                  <input type="date" id="zenFocusDate" class="zen-date-input" aria-label="Selected date" />
+                  <div class="zen-date-pill">
+                    <span class="zen-date-display" id="zenFocusDateDisplay">--/--/----</span>
+                    <span class="zen-date-cal" aria-hidden="true">📅</span>
+                    <input type="date" id="zenFocusDate" class="zen-date-input-overlay" aria-label="Selected date" />
+                  </div>
                   <button type="button" class="zen-mini-nav" id="zenNextDayBtn" aria-label="Next day">›</button>
-                  <button type="button" class="zen-today-chip" id="zenResetTodayBtn">Today</button>
+                  <button type="button" class="zen-today-chip hidden" id="zenResetTodayBtn" title="Jump back to Today">↺ Today</button>
                 </div>
                 <div class="zen-sub-pills">
                   <span id="zenDayLabelPill" class="z-pill">Patients</span>
@@ -1087,6 +1091,6 @@
   <!-- Printable A4 Prescription Pad -->
   <section id="printPad" class="print-only"></section>
 
-  <script type="module" src="/app.js?v=11"></script>
+  <script type="module" src="/app.js?v=12"></script>
 </body>
 </html>
