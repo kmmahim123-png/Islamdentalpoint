@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=13" />
+  <link rel="stylesheet" href="/styles.css?v=14" />
   <script>
     (function () {
       var p = new URLSearchParams(window.location.search);
@@ -183,7 +183,7 @@
               <div class="portrait-badge-top">BCS (Health) • Prosthodontics (BSMMU)</div>
               <img src="/doctor-rasel.jpg" alt="Dr. Md. Mofizul Islam (Rasel)" class="doctor-portrait" loading="eager" />
 
-              <div class="mobile-hero-cta">
+              <div class="mobile-hero-cta" id="mobileHeroCta">
                 <div class="mhc-info">
                   <strong>Dr. Md. Mofizul Islam (Rasel)</strong>
                   <span>BDS (DDC) • BCS (Health) • Prosthodontics (BSMMU)</span>
@@ -494,8 +494,8 @@
       </div>
     </footer>
 
-    <!-- Mobile Sticky Bottom Dock (Public Only) -->
-    <div class="mobile-quick-bar">
+    <!-- Mobile Sticky Bottom Dock (Public Only, shows when top hero CTA scrolls out of view) -->
+    <div class="mobile-quick-bar" id="mobileQuickBar">
       <a href="#live-queue" class="mq-item">Live Queue</a>
       <a href="#booking" class="mq-item mq-primary">Book Now →</a>
       <a href="tel:+8801784676307" class="mq-item">📞 Call</a>
@@ -778,14 +778,60 @@
               </div>
             </div>
             <hr class="divider" />
-            <div class="reminder-time-row">
-              <div class="field" style="margin:0;flex:1;">
-                <label for="reminderTimeInput">🔔 Daily Reminder Alert Time</label>
-                <input type="time" id="reminderTimeInput" value="10:00" />
+            <div class="sms-schedule-box">
+              <label class="sms-toggle-row">
+                <span>
+                  <strong>⚡ Auto-Send Daily SMS</strong>
+                  <small>Automatically sends today's SMS at scheduled time</small>
+                </span>
+                <input type="checkbox" id="autoSmsToggle" />
+              </label>
+              <div class="reminder-time-row" style="margin-top:0.45rem;">
+                <div class="field" style="margin:0;flex:1;">
+                  <label for="autoSmsTimeInput">Auto-SMS Schedule Time</label>
+                  <input type="time" id="autoSmsTimeInput" value="10:00" />
+                </div>
               </div>
-              <button type="button" class="btn-blue-solid btn-sm" id="saveReminderTimeBtn">Save Time</button>
-              <button type="button" class="btn-ice-pill btn-sm" id="testSmsBtn">Test SMS</button>
+              <label class="sms-toggle-row" style="margin-top:0.65rem;">
+                <span>
+                  <strong>🔔 Daily Reminder (When Auto-SMS is OFF)</strong>
+                  <small>Shows "Review &amp; Send SMS" alert on Home</small>
+                </span>
+                <input type="checkbox" id="reminderEnabledToggle" checked />
+              </label>
+              <div class="reminder-time-row" style="margin-top:0.45rem;">
+                <div class="field" style="margin:0;flex:1;">
+                  <label for="reminderTimeInput">Reminder Alert Time</label>
+                  <input type="time" id="reminderTimeInput" value="10:00" />
+                </div>
+                <button type="button" class="btn-blue-solid btn-sm" id="saveReminderTimeBtn">Save</button>
+                <button type="button" class="btn-ice-pill btn-sm" id="testSmsBtn">Test SMS</button>
+              </div>
             </div>
+          </div>
+
+          <!-- PDF Clinic Report Download -->
+          <div class="zen-card">
+            <div class="zen-card-head">
+              <strong>📄 Download PDF Report</strong>
+            </div>
+            <p class="muted-sm" style="margin:0 0 0.65rem;">Export patient details, fees, paid, due &amp; notes as PDF.</p>
+            <div class="form-row-2">
+              <div class="field" style="margin-bottom:0.5rem;">
+                <label for="reportPeriodSelect">Report Period</label>
+                <select id="reportPeriodSelect">
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly" selected>Monthly</option>
+                  <option value="yearly">Yearly</option>
+                </select>
+              </div>
+              <div class="field" style="margin-bottom:0.5rem;">
+                <label for="reportDateInput">Reference Date</label>
+                <input type="date" id="reportDateInput" />
+              </div>
+            </div>
+            <button type="button" class="btn-blue-solid btn-sm" id="downloadPdfReportBtn" style="width:100%;">⬇ Download PDF Report</button>
           </div>
 
           <!-- Homepage Notice & Date Archive -->
@@ -937,6 +983,10 @@
             <span class="slot-legend-mini"><i class="dot-free"></i> Open &nbsp; <i class="dot-booked"></i> Booked</span>
           </div>
           <div class="slot-chips" id="edTimeSlotGrid"></div>
+          <div class="custom-slot-row">
+            <label for="edCustomTime">Custom / Split Time (e.g. 5:15 PM):</label>
+            <input type="time" id="edCustomTime" />
+          </div>
           <input type="hidden" id="edTime" value="17:00" />
         </div>
 
@@ -1090,6 +1140,6 @@
   <!-- Printable A4 Prescription Pad -->
   <section id="printPad" class="print-only"></section>
 
-  <script type="module" src="/app.js?v=13"></script>
+  <script type="module" src="/app.js?v=14"></script>
 </body>
 </html>
