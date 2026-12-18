@@ -33,6 +33,41 @@ function normalizeBdSmsNumber(phone = '') {
   return digits;
 }
 
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://weuoxuszauoacifshvuy.supabase.co';
+const SUPABASE_ANON_KEY =
+  process.env.SUPABASE_ANON_KEY || 'sb_publishable_eOYLlZ5-QcljD00uQP6LJQ_YrK9Vk8z';
+
+const publicSmsIpHits = new Map();
+function isPublicSmsRateLimited(ip) {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const arr = (publicSmsIpHits.get(ip) || []).filter((t) => now - t < windowMs);
+  if (arr.length >= 5) return true;
+  arr.push(now);
+  publicSmsIpHits.set(ip, arr);
+  return false;
+}
+
+async function verifyAdminPass(pass) {
+  if (!pass || typeof pass !== 'string') return false;
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/verify_admin`, {
+      method: 'POST',
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_pass: pass })
+    });
+    if (!res.ok) return false;
+    const data = await res.json();
+    return data === true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function buildBookingSmsText({ patientName, chamberName, date, timeLabel, serialNo, customMessage }) {
   if (customMessage && String(customMessage).trim()) return String(customMessage).trim();
   const cleanName = (patientName || 'Patient').trim();
@@ -223,15 +258,11 @@ async function getSmsBalance(overrideKey) {
 
 module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
-
-  if (req.method === 'GET' && req.query && req.query.action === 'balance') {
-    const bal = await getSmsBalance();
-    return res.status(200).json(bal);
-  }
 
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
@@ -239,7 +270,13 @@ module.exports = async function handler(req, res) {
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
+    const isAdmin = body.adminPass ? await verifyAdminPass(body.adminPass) : false;
+
+    // Admin-only: bulk SMS or custom message or custom gateway overrides
     if (Array.isArray(body.batch)) {
+      if (!isAdmin) {
+        return res.status(401).json({ ok: false, error: 'Unauthorized: admin authentication required for bulk SMS.' });
+      }
       const bulkResult = await dispatchBulkSms({
         items: body.batch,
         overrideKey: body.apiKey,
@@ -249,14 +286,40 @@ module.exports = async function handler(req, res) {
       });
       return res.status(bulkResult.ok ? 200 : 400).json(bulkResult);
     }
-    const message = buildBookingSmsText(body);
+
+    if (body.customMessage && String(body.customMessage).trim() && !isAdmin) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized: custom SMS requires admin authentication.' });
+    }
+
+    if (!isAdmin) {
+      const clientIp =
+        (req.headers['x-forwarded-for'] || '').split(',')[0].trim() ||
+        req.socket?.remoteAddress ||
+        'unknown';
+      if (isPublicSmsRateLimited(clientIp)) {
+        return res.status(429).json({ ok: false, error: 'Too many SMS requests. Please wait a few minutes.' });
+      }
+      if (!body.appointmentId || typeof body.appointmentId !== 'string') {
+        return res.status(400).json({ ok: false, error: 'Valid booking reference required.' });
+      }
+    }
+
+    const message = buildBookingSmsText({
+      patientName: body.patientName,
+      chamberName: 'Islam Dental Point',
+      date: body.date,
+      timeLabel: body.timeLabel,
+      serialNo: body.serialNo,
+      customMessage: isAdmin ? body.customMessage : ''
+    });
+
     const result = await dispatchSms({
       phone: body.phone,
       message,
-      overrideKey: body.apiKey,
-      overrideSender: body.senderId,
-      overrideUrl: body.apiUrl,
-      overrideProvider: body.provider
+      overrideKey: isAdmin ? body.apiKey : '',
+      overrideSender: isAdmin ? body.senderId : '',
+      overrideUrl: isAdmin ? body.apiUrl : '',
+      overrideProvider: isAdmin ? body.provider : ''
     });
     return res.status(result.ok ? 200 : 400).json(result);
   } catch (err) {
@@ -268,4 +331,5 @@ module.exports.SMS_CONFIG = SMS_CONFIG;
 module.exports.buildBookingSmsText = buildBookingSmsText;
 module.exports.dispatchSms = dispatchSms;
 module.exports.dispatchBulkSms = dispatchBulkSms;
-module.exports.getSmsBalance = getSmsBalance;
+module.exports.verifyAdminPass = verifyAdminPass;
+module.exports.isPublicSmsRateLimited = isPublicSmsRateLimited;

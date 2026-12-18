@@ -2,7 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
-const { buildBookingSmsText, dispatchSms, dispatchBulkSms, getSmsBalance } = require('./api/sms');
+const { buildBookingSmsText, dispatchSms, dispatchBulkSms, verifyAdminPass, isPublicSmsRateLimited } = require('./api/sms');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -123,14 +123,13 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, status: 'healthy' });
     }
 
-    // 0. Automatic Booking Confirmation SMS & Balance Endpoint (/api/sms)
-    if (url.pathname === '/api/sms' && req.method === 'GET' && url.searchParams.get('action') === 'balance') {
-      const bal = await getSmsBalance();
-      return sendJson(res, 200, bal);
-    }
+    // 0. Automatic Booking Confirmation SMS Endpoint (/api/sms)
     if (url.pathname === '/api/sms' && req.method === 'POST') {
       const payload = JSON.parse((await readBody(req)) || '{}');
+      const isAdmin = payload.adminPass ? await verifyAdminPass(payload.adminPass) : false;
+
       if (Array.isArray(payload.batch)) {
+        if (!isAdmin) return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
         const bulkResult = await dispatchBulkSms({
           items: payload.batch,
           overrideKey: payload.apiKey,
@@ -140,14 +139,34 @@ const server = http.createServer(async (req, res) => {
         });
         return sendJson(res, bulkResult.ok ? 200 : 400, bulkResult);
       }
-      const message = buildBookingSmsText(payload);
+
+      if (payload.customMessage && String(payload.customMessage).trim() && !isAdmin) {
+        return sendJson(res, 401, { ok: false, error: 'Unauthorized' });
+      }
+      if (!isAdmin) {
+        if (isPublicSmsRateLimited(clientIp)) {
+          return sendJson(res, 429, { ok: false, error: 'Too many SMS requests.' });
+        }
+        if (!payload.appointmentId || typeof payload.appointmentId !== 'string') {
+          return sendJson(res, 400, { ok: false, error: 'Valid booking reference required.' });
+        }
+      }
+
+      const message = buildBookingSmsText({
+        patientName: payload.patientName,
+        chamberName: 'Islam Dental Point',
+        date: payload.date,
+        timeLabel: payload.timeLabel,
+        serialNo: payload.serialNo,
+        customMessage: isAdmin ? payload.customMessage : ''
+      });
       const result = await dispatchSms({
         phone: payload.phone,
         message,
-        overrideKey: payload.apiKey,
-        overrideSender: payload.senderId,
-        overrideUrl: payload.apiUrl,
-        overrideProvider: payload.provider
+        overrideKey: isAdmin ? payload.apiKey : '',
+        overrideSender: isAdmin ? payload.senderId : '',
+        overrideUrl: isAdmin ? payload.apiUrl : '',
+        overrideProvider: isAdmin ? payload.provider : ''
       });
       return sendJson(res, result.ok ? 200 : 400, result);
     }

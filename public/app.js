@@ -192,8 +192,8 @@ function renderMonthlySmsSummary() {
   if ($('reminderTimeInput')) $('reminderTimeInput').value = state.reminderTime || '10:00';
 }
 
-/* ==================== BULKSMSBD DISPATCH & LIVE BALANCE ==================== */
-async function sendBookingSms({ phone, patientName, date, time, serialNo, customMessage, smsType = 'booking' }) {
+/* ==================== BULKSMSBD DISPATCH ==================== */
+async function sendBookingSms({ phone, patientName, date, time, serialNo, customMessage, smsType = 'booking', appointmentId = '' }) {
   try {
     const res = await fetch('/api/sms', {
       method: 'POST',
@@ -206,6 +206,8 @@ async function sendBookingSms({ phone, patientName, date, time, serialNo, custom
         timeLabel: formatTimeSlot(time),
         serialNo,
         customMessage,
+        appointmentId,
+        adminPass: state.adminPass || '',
         apiKey: state.smsConfig.apiKey || '',
         senderId: state.smsConfig.senderId || '',
         provider: state.smsConfig.provider || 'bulksmsbd'
@@ -237,6 +239,7 @@ async function sendBulkSms(items = [], smsType = 'reminder') {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         batch,
+        adminPass: state.adminPass || '',
         apiKey: state.smsConfig.apiKey || '',
         senderId: state.smsConfig.senderId || '',
         provider: state.smsConfig.provider || 'bulksmsbd'
@@ -251,23 +254,6 @@ async function sendBulkSms(items = [], smsType = 'reminder') {
     return json;
   } catch (err) {
     return { ok: false, sent: 0, total: items.length, error: err.message };
-  }
-}
-
-async function fetchSmsBalance() {
-  const pill = $('smsBalanceBadge');
-  if (!pill) return;
-  try {
-    const res = await fetch('/api/sms?action=balance');
-    const json = await res.json();
-    const bal = json?.data?.balance;
-    if (bal !== undefined) {
-      pill.textContent = `Live • Balance ৳${bal}`;
-    } else {
-      pill.textContent = 'Live • Connected';
-    }
-  } catch (_) {
-    pill.textContent = 'BulkSMSBD Ready';
   }
 }
 
@@ -571,7 +557,8 @@ async function handlePublicBooking(e) {
       patientName: data.patient_name,
       date: data.appointment_date,
       time: data.appointment_time,
-      serialNo: data.serial_no
+      serialNo: data.serial_no,
+      appointmentId: data.id
     });
 
     const serialStr = String(data.serial_no).padStart(2, '0');
@@ -744,7 +731,6 @@ async function loadAdminDashboard(silent = false) {
   renderAdminFinance();
   renderAdminSettings();
   updateReminderBellAndBanner();
-  fetchSmsBalance();
 }
 
 async function persistNotesAndSmsToCloud() {
@@ -1123,7 +1109,6 @@ function renderZenPatientList() {
       btn.disabled = false;
       if (res?.ok) {
         showToast(`📩 SMS sent to ${appt.patient_name}!`);
-        fetchSmsBalance();
       } else {
         showToast(`SMS Error: ${res?.statusText || res?.error || 'Failed'}`);
       }
@@ -1531,6 +1516,7 @@ function renderAdminFinance() {
 
   $('transactionsTableWrap').querySelectorAll('[data-del-tx]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!confirm('Delete this income/expense entry?')) return;
       await sb.rpc('admin_delete_transaction', { p_pass: state.adminPass, p_id: btn.dataset.delTx });
       await loadAdminDashboard(true);
       showToast('Entry deleted');
@@ -1574,6 +1560,7 @@ function renderAdminSettings() {
 
   $('adminServicesList').querySelectorAll('[data-del-sv]').forEach((b) => {
     b.addEventListener('click', async () => {
+      if (!confirm('Remove this treatment service?')) return;
       await sb.rpc('admin_delete_service', { p_pass: state.adminPass, p_id: b.dataset.delSv });
       await loadAdminDashboard(true);
       await loadPublicData();
@@ -2149,7 +2136,6 @@ function bindEvents() {
     btn.disabled = false;
     syncReminderSelectedCount();
     renderMonthlySmsSummary();
-    fetchSmsBalance();
   });
 
   $('saveReminderTimeBtn')?.addEventListener('click', async () => {
@@ -2193,7 +2179,6 @@ function bindEvents() {
     const sent = Number(res?.sent || 0);
     showToast(`📩 Reminder SMS sent to ${sent}/${tuePatients.length} Tuesday patients!`);
     renderMonthlySmsSummary();
-    fetchSmsBalance();
   });
 
   $('apptFilterPills').querySelectorAll('.z-chip').forEach((btn) => {
@@ -2331,7 +2316,6 @@ function bindEvents() {
         serialNo: data?.serial_no || 1
       });
       showToast((smsRes?.ok ? '✓ Saved & Confirmation SMS sent!' : '✓ Saved!') + nextBookedMsg);
-      fetchSmsBalance();
     } else {
       showToast('✓ Saved!' + nextBookedMsg);
     }
@@ -2343,6 +2327,7 @@ function bindEvents() {
   $('edDeleteBtn').addEventListener('click', async () => {
     const id = $('edApptId').value;
     if (!id) return;
+    if (!confirm('Are you sure you want to delete this appointment?')) return;
     await sb.rpc('admin_delete_appointment', { p_pass: state.adminPass, p_id: id });
     $('apptEditModal').classList.add('hidden');
     await loadAdminDashboard(true);
@@ -2393,7 +2378,6 @@ function bindEvents() {
     });
     showToast(res?.ok ? '📩 Test SMS sent successfully!' : `SMS Status: ${res?.statusText || res?.error}`);
     renderMonthlySmsSummary();
-    fetchSmsBalance();
   });
 
   $('prescriptionForm').addEventListener('submit', async (e) => {
