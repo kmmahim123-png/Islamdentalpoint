@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=14" />
+  <link rel="stylesheet" href="/styles.css?v=15" />
   <script>
     (function () {
       var p = new URLSearchParams(window.location.search);
@@ -1027,9 +1027,14 @@
           <input type="text" id="edNotes" placeholder="Clinical note (optional)..." />
         </div>
 
+        <label class="sms-send-check" style="margin-bottom:0.45rem;background:#ECFDF5;border-color:#A7F3D0;color:#065F46;">
+          <input type="checkbox" id="edSeenCheck" />
+          <span>✓ Patient Seen (Visit Completed)</span>
+        </label>
+
         <label class="sms-send-check">
           <input type="checkbox" id="edSendSmsCheck" checked />
-          <span>📩 Send Confirmation SMS to Patient</span>
+          <span id="edSendSmsLabel">📩 Send Confirmation SMS to Patient</span>
         </label>
 
         <div class="modal-foot">
@@ -1140,6 +1145,6 @@
   <!-- Printable A4 Prescription Pad -->
   <section id="printPad" class="print-only"></section>
 
-  <script type="module" src="/app.js?v=14"></script>
+  <script type="module" src="/app.js?v=15"></script>
 </body>
 </html>

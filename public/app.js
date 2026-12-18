@@ -1170,7 +1170,6 @@ function renderZenPatientList() {
 
           <div class="zen-p-actions">
             <button type="button" class="z-act z-act-seen ${isCompleted ? 'is-done' : ''}" data-seen-id="${a.id}" title="${isCompleted ? 'Seen (Click to undo)' : 'Mark as Seen'}">✓</button>
-            <button type="button" class="z-act z-act-call" data-sms-id="${a.id}" title="Send Confirmation SMS">📩</button>
             <a href="tel:${escapeHtml(a.patient_phone)}" class="z-act z-act-phone" title="Call ${escapeHtml(a.patient_phone)}">📞</a>
             <button type="button" class="z-act" data-clin-id="${a.id}" title="Dental Chart & Rx">🦷</button>
             <button type="button" class="z-act" data-edit-id="${a.id}" title="Edit & Payment">✎</button>
@@ -1196,27 +1195,6 @@ function renderZenPatientList() {
       });
       await loadAdminDashboard(true);
       showToast(nextStatus === 'completed' ? `✓ ${appt.patient_name} marked as Seen` : `Marked as Confirmed`);
-    });
-  });
-
-  wrap.querySelectorAll('[data-sms-id]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const appt = state.appointments.find((x) => x.id === btn.dataset.smsId);
-      if (!appt) return;
-      btn.disabled = true;
-      const res = await sendBookingSms({
-        phone: appt.patient_phone,
-        patientName: appt.patient_name,
-        date: appt.appointment_date,
-        time: appt.appointment_time,
-        serialNo: appt.serial_no
-      });
-      btn.disabled = false;
-      if (res?.ok) {
-        showToast(`📩 SMS sent to ${appt.patient_name}!`);
-      } else {
-        showToast(`SMS Error: ${res?.statusText || res?.error || 'Failed'}`);
-      }
     });
   });
 
@@ -1373,12 +1351,14 @@ async function openApptEditModal(appt = null, preset = {}) {
     state.editingOriginalSlot = appt.appointment_time || '';
     $('edService').value = appt.service_name || '';
     $('edStatus').value = appt.status || 'confirmed';
+    if ($('edSeenCheck')) $('edSeenCheck').checked = appt.status === 'completed';
     $('edTotalFee').value = Number(appt.total_fee || 0);
     $('edPaidAmount').value = Number(appt.paid_amount || 0);
     $('edNextDate').value = appt.next_visit_date || '';
     $('edNextNote').value = appt.next_visit_note || '';
     $('edNotes').value = appt.notes || '';
-    $('edSendSmsCheck').checked = true;
+    $('edSendSmsCheck').checked = false;
+    if ($('edSendSmsLabel')) $('edSendSmsLabel').textContent = '📩 Send SMS to Patient';
     $('edDeleteBtn').classList.remove('hidden');
 
     if (appt.next_visit_date) {
@@ -1402,9 +1382,11 @@ async function openApptEditModal(appt = null, preset = {}) {
     state.editingOriginalSlot = '';
     $('edService').value = state.services[0]?.title_en || 'Consultation';
     $('edStatus').value = 'confirmed';
+    if ($('edSeenCheck')) $('edSeenCheck').checked = false;
     $('edTotalFee').value = 500;
     $('edPaidAmount').value = 0;
     $('edSendSmsCheck').checked = true;
+    if ($('edSendSmsLabel')) $('edSendSmsLabel').textContent = '📩 Send Confirmation SMS to Patient';
     $('edDeleteBtn').classList.add('hidden');
   }
 
@@ -2447,8 +2429,22 @@ function bindEvents() {
     $('edTime').value = e.target.value;
     renderModalSlotGrid();
   });
+  $('edSeenCheck')?.addEventListener('change', (e) => {
+    $('edStatus').value = e.target.checked ? 'completed' : 'confirmed';
+  });
+  $('edStatus')?.addEventListener('change', (e) => {
+    if ($('edSeenCheck')) $('edSeenCheck').checked = e.target.value === 'completed';
+  });
   $('edNextDate').addEventListener('change', () => {
-    if ($('edNextDate').value && $('edSendSmsCheck')) $('edSendSmsCheck').checked = true;
+    const hasNext = Boolean($('edNextDate').value);
+    if (hasNext && $('edSendSmsCheck')) {
+      $('edSendSmsCheck').checked = true;
+      if ($('edSendSmsLabel')) $('edSendSmsLabel').textContent = '📩 Send Next Visit SMS (1 SMS only)';
+    } else if ($('edSendSmsLabel')) {
+      $('edSendSmsLabel').textContent = $('edApptId').value
+        ? '📩 Send SMS to Patient'
+        : '📩 Send Confirmation SMS to Patient';
+    }
     populateNextVisitTimeSlots($('edNextDate').value);
   });
   $('edTotalFee').addEventListener('input', syncDueCalc);
