@@ -2045,7 +2045,7 @@ input:focus, select:focus, textarea:focus {
 .dw-legend-pills {
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.55rem;
 }
 .dw-stat-pill {

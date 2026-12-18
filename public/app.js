@@ -1360,12 +1360,11 @@ function renderAdminFinance() {
     .filter((a) => a.status !== 'cancelled')
     .reduce((s, a) => s + Math.max(0, Number(a.total_fee || 0) - Number(a.paid_amount || 0)), 0);
 
-  // 1. Android Digital Wellbeing Animated Donut Ring
-  const ringTotal = Math.max(1, income + expense + totalDue);
+  // 1. Android Digital Wellbeing Animated Donut Ring (Income vs Due)
+  const ringTotal = Math.max(1, income + totalDue);
   const R = 84;
   const C = 2 * Math.PI * R;
   const incLen = (income / ringTotal) * C;
-  const expLen = (expense / ringTotal) * C;
   const dueLen = (totalDue / ringTotal) * C;
 
   $('dwDonutChart').innerHTML = `
@@ -1373,21 +1372,18 @@ function renderAdminFinance() {
       <circle cx="105" cy="105" r="${R}" fill="none" stroke="#EAF2FC" stroke-width="20"/>
       <circle cx="105" cy="105" r="${R}" fill="none" stroke="#0091F2" stroke-width="20" stroke-linecap="round"
         stroke-dasharray="${incLen.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="0"/>
-      <circle cx="105" cy="105" r="${R}" fill="none" stroke="#F43F5E" stroke-width="20" stroke-linecap="round"
-        stroke-dasharray="${expLen.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-incLen).toFixed(1)}"/>
       <circle cx="105" cy="105" r="${R}" fill="none" stroke="#F59E0B" stroke-width="20" stroke-linecap="round"
-        stroke-dasharray="${dueLen.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-(incLen + expLen)).toFixed(1)}"/>
+        stroke-dasharray="${dueLen.toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-incLen).toFixed(1)}"/>
     </svg>
     <div class="dw-ring-center">
-      <small>${period} Net</small>
-      <strong>${formatBdt(net)}</strong>
-      <span>${income > 0 ? Math.round(((income - expense) / income) * 100) + '% margin' : 'Ready'}</span>
+      <small>${period} Income</small>
+      <strong>${formatBdt(income)}</strong>
+      <span>${income + totalDue > 0 ? Math.round((income / (income + totalDue)) * 100) + '% collected' : 'Ready'}</span>
     </div>
   `;
 
   $('financeKpiGrid').innerHTML = `
     <div class="dw-stat-pill"><small><i style="background:#0091F2"></i>Income</small><strong>${formatBdt(income)}</strong></div>
-    <div class="dw-stat-pill"><small><i style="background:#F43F5E"></i>Expense</small><strong>${formatBdt(expense)}</strong></div>
     <div class="dw-stat-pill"><small><i style="background:#F59E0B"></i>Due</small><strong>${formatBdt(totalDue)}</strong></div>
   `;
 
@@ -1455,13 +1451,13 @@ function renderAdminFinance() {
     });
   }
 
-  const maxVal = Math.max(1000, ...buckets.flatMap((b) => [b.inc, b.exp]));
+  const maxVal = Math.max(1000, ...buckets.map((b) => b.inc));
   const W = 580;
   const H = 228;
   const baseY = 190;
   const chartH = 152;
   const stepX = (W - 44) / buckets.length;
-  const barW = Math.min(18, Math.max(9, stepX * 0.25));
+  const barW = Math.min(24, Math.max(12, stepX * 0.34));
 
   $('financeChartBox').innerHTML = `
     <svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">
@@ -1469,10 +1465,6 @@ function renderAdminFinance() {
         <linearGradient id="dwInc" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stop-color="#38BDF8"/>
           <stop offset="100%" stop-color="#0066DF"/>
-        </linearGradient>
-        <linearGradient id="dwExp" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#FB7185"/>
-          <stop offset="100%" stop-color="#E11D48"/>
         </linearGradient>
       </defs>
       ${[0.33, 0.66, 1]
@@ -1486,12 +1478,10 @@ function renderAdminFinance() {
         .map((b, i) => {
           const cx = Math.round(28 + i * stepX + stepX * 0.45);
           const incH = b.inc > 0 ? Math.max(8, Math.round((b.inc / maxVal) * chartH)) : 4;
-          const expH = b.exp > 0 ? Math.max(8, Math.round((b.exp / maxVal) * chartH)) : 4;
           return `
             <g>
-              <title>${b.label} — Income: ${formatBdt(b.inc)} | Expense: ${formatBdt(b.exp)}</title>
-              <rect class="chart-bar-anim" style="animation-delay:${i * 30}ms" x="${cx - barW - 2}" y="${baseY - incH}" width="${barW}" height="${incH}" rx="${barW / 2}" fill="url(#dwInc)" opacity="${b.inc > 0 ? 1 : 0.22}"/>
-              <rect class="chart-bar-anim" style="animation-delay:${i * 30 + 25}ms" x="${cx + 2}" y="${baseY - expH}" width="${barW}" height="${expH}" rx="${barW / 2}" fill="url(#dwExp)" opacity="${b.exp > 0 ? 1 : 0.22}"/>
+              <title>${b.label} — Income: ${formatBdt(b.inc)}</title>
+              <rect class="chart-bar-anim" style="animation-delay:${i * 30}ms" x="${Math.round(cx - barW / 2)}" y="${baseY - incH}" width="${barW}" height="${incH}" rx="${barW / 2}" fill="url(#dwInc)" opacity="${b.inc > 0 ? 1 : 0.22}"/>
               <text x="${cx}" y="${baseY + 20}" text-anchor="middle" font-size="11" font-weight="600" fill="#5C6479">${b.label}</text>
             </g>`;
         })
