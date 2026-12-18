@@ -878,11 +878,11 @@ function renderWeeklyPatientGraph(focusIso) {
   const wrap = $('weeklyPatientGraph');
   if (!wrap) return;
 
-  // Always start with TODAY as the 1st prominent bar, followed by the next 6 upcoming days!
-  const today = todayIso();
+  // Start from the selected date (default: Today) as the 1st prominent candle, followed by the next 6 days!
+  const baseIso = focusIso || todayIso();
   const weekDays = [];
   for (let i = 0; i < 7; i++) {
-    const iso = shiftIsoDate(today, i);
+    const iso = shiftIsoDate(baseIso, i);
     const dObj = new Date(iso + 'T12:00:00');
     const count = state.appointments.filter(
       (a) => a.appointment_date === iso && a.status !== 'cancelled'

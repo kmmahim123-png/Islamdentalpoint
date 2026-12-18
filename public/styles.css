@@ -2301,18 +2301,19 @@ input:focus, select:focus, textarea:focus {
 }
 
 .z-slot-booked {
-  background: linear-gradient(135deg, #EBF5FF 0%, #F5FAFF 100%);
-  border: 1px solid #BFDBFE;
+  background: linear-gradient(135deg, #FFF1F2 0%, #FFE4E6 100%);
+  border: 1px solid #FDA4AF;
   color: var(--ink);
 }
 .z-slot-booked:hover {
   transform: translateY(-2px);
-  border-color: var(--blue);
+  border-color: #FB7185;
+  box-shadow: 0 8px 16px rgba(225, 29, 72, 0.12);
 }
 .z-slot-booked .zs-time {
   font-weight: 700;
   font-size: 0.84rem;
-  color: var(--blue-deep);
+  color: #BE123C;
   display: flex;
   justify-content: space-between;
 }
