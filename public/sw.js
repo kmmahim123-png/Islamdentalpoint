@@ -1,12 +1,12 @@
-const CACHE_NAME = 'dr-rasel-admin-v15';
+const CACHE_NAME = 'dr-rasel-admin-v16';
 const SHELL_ASSETS = [
   '/?mode=admin',
-  '/styles.css?v=15',
-  '/data.js?v=15',
-  '/app.js?v=15',
+  '/styles.css?v=16',
+  '/data.js?v=16',
+  '/app.js?v=16',
   '/icon-192.png',
   '/icon-512.png',
-  '/doctor-rasel.jpg'
+  '/doctor-rasel.jpg?v=16'
 ];
 
 self.addEventListener('install', (e) => {
